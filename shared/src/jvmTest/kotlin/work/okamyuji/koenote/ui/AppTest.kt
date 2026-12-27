@@ -40,6 +40,7 @@ import work.okamyuji.koenote.core.Speaker
 import work.okamyuji.koenote.core.SpeechModel
 import work.okamyuji.koenote.core.TranscriptionWorker
 import work.okamyuji.koenote.core.Utterance
+import work.okamyuji.koenote.core.WordStore
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -74,6 +75,7 @@ class AppTest {
     private val fs = FakeFileSystem().apply { emulateUnix() }
     private val store = RecordingStore(fs, "/r".toPath())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val words = WordStore(fs, "/r/words.txt".toPath()).also { fs.createDirectories("/r".toPath()) }
     private val player = SilentPlayer()
     private val microphone = SilentMicrophone()
     private var auth = AuthResult.Success
@@ -88,8 +90,12 @@ class AppTest {
             TranscriptionWorker(store, it) { loadModel() }
         },
         lock = AppLock { auth },
-        platform = Platform(player, { microphoneAllowed }, { "12月27日" }, { listOf(License("Kanaria", "Apache License")) }),
+        platform = Platform(player, { microphoneAllowed }, { "12月27日" }, { listOf(License("Kanaria", "Apache License")) }) { words ->
+            require("壊れたモデル" !in words) { "model.jsonの誤り" }
+            words.filter { it != "Hello" }
+        },
         store = store,
+        words = words,
         scope = scope,
     )
 
@@ -369,6 +375,62 @@ class AppTest {
         click("1分18秒")
         waitForText("再生を止める")
         assertEquals(listOf(78_000L), player.played)
+    }
+
+    @Test
+    fun `言葉を登録して開き直すと残っている`() = runComposeUiTest {
+        open(model())
+        click("言葉の登録")
+        type("川口花\nコーヒーズ\n")
+        click("完了")
+        waitForText("録音ボタンを押すと")
+        assertEquals(listOf("川口花", "コーヒーズ"), words.read())
+        click("言葉の登録")
+        waitFor(hasSetTextAction() and hasText("川口花\nコーヒーズ"))
+    }
+
+    @Test
+    fun `使えない言葉があれば名前を挙げて伝える`() = runComposeUiTest {
+        open(model())
+        click("言葉の登録")
+        type("川口花\nHello")
+        onNodeWithContentDescription("戻る").performClick()
+        waitForText("「Hello」は使えません")
+        assertEquals(listOf("川口花", "Hello"), words.read())
+    }
+
+    @Test
+    fun `モデルを読めなくても言葉は保存して理由を出す`() = runComposeUiTest {
+        open(model())
+        click("言葉の登録")
+        type("壊れたモデル")
+        click("完了")
+        waitForText("登録した言葉を確かめられませんでした: model.jsonの誤り")
+        assertEquals(listOf("壊れたモデル"), words.read())
+    }
+
+    @Test
+    fun `施錠されたら書きかけの言葉を保存して残す`() = runComposeUiTest {
+        val model = model()
+        open(model)
+        click("言葉の登録")
+        type("川口花")
+        model.onBackground()
+        waitForText("ロックを解除")
+        waitUntil(timeoutMillis = 5000) { words.read() == listOf("川口花") }
+        model.unlock()
+        waitFor(hasSetTextAction() and hasText("川口花"))
+    }
+
+    @Test
+    fun `言葉を保存できなければ書いた言葉を残して理由を出す`() = runComposeUiTest {
+        open(model())
+        click("言葉の登録")
+        type("川口花")
+        fs.createDirectory("/r/words.txt.tmp".toPath())
+        click("完了")
+        waitForText("保存できませんでした")
+        waitFor(hasSetTextAction() and hasText("川口花"))
     }
 
     @Test

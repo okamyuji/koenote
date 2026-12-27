@@ -38,13 +38,13 @@ struct Samples {
 
 }  // namespace
 
-JNI(jlong, create)(JNIEnv *env, jobject, jobjectArray strings, jintArray numbers, jfloat threshold) {
+JNI(jlong, create)(JNIEnv *env, jobject, jobjectArray strings, jintArray numbers, jfloat threshold, jfloat word_score) {
   std::vector<std::string> s;
   for (jsize i = 0; i < env->GetArrayLength(strings); i++) s.push_back(string_of(env, strings, i));
   jint n[4];
   env->GetIntArrayRegion(numbers, 0, 4, n);
   kn_config config = {s[0].c_str(), s[1].c_str(), s[2].c_str(), s[3].c_str(), s[4].c_str(), s[5].c_str(),
-                      s[6].c_str(), s[7].c_str(), s[8].c_str(), s[9].c_str(), n[0], n[1], n[2], n[3], threshold};
+                      s[6].c_str(), s[7].c_str(), s[8].c_str(), s[9].c_str(), s[10].c_str(), n[0], n[1], n[2], n[3], threshold, word_score};
   char error[512] = "";
   auto engine = kn_create(&config, error, sizeof error);
   if (!engine) env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), error);

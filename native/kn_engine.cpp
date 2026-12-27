@@ -24,6 +24,7 @@ constexpr float kVadBufferSeconds = 60;
 constexpr int32_t kMinTextSamples = 1600;
 constexpr int32_t kPunctuationThreads = 2;
 constexpr int64_t kMarkKinds = 4;
+constexpr int32_t kActivePaths = 4;
 
 template <auto Destroy>
 struct Deleter {
@@ -72,6 +73,12 @@ Recognizer create_recognizer(const kn_config &c) {
   SherpaOnnxOfflineRecognizerConfig config = {};
   config.feat_config = {kSampleRate, c.feature_dim};
   config.decoding_method = "greedy_search";
+  if (*c.words) {
+    config.decoding_method = "modified_beam_search";
+    config.max_active_paths = kActivePaths;
+    config.hotwords_score = c.word_score;
+    config.model_config.modeling_unit = "cjkchar";
+  }
   auto &model = config.model_config;
   model.tokens = c.tokens;
   model.num_threads = c.threads;
@@ -171,6 +178,7 @@ struct kn_engine {
   Recognizer recognizer;
   Diarizer diarizer;
   std::unique_ptr<Punctuator> punctuator;
+  std::string words;
   OnlineStream speech;
   OnlineStream speakers;
   TextStream text_stream;
@@ -181,6 +189,7 @@ struct kn_engine {
         recognizer(create_recognizer(c)),
         diarizer(create_diarizer(c)),
         punctuator(*c.punctuation ? std::make_unique<Punctuator>(c) : nullptr),
+        words(c.words),
         speech(require(OnlineStream(SherpaOnnxVoiceActivityDetectorCreateStream(vad.get())), "発話判定の入力")),
         speakers(require(OnlineStream(SherpaOnnxOnlineSpeakerDiarizationCreateStream(diarizer.get())), "話者分離の入力")) {}
 };
@@ -214,7 +223,10 @@ int32_t kn_transcribe(kn_engine *engine, const float *pcm, int32_t n, kn_text *o
   if (n < kMinTextSamples) return 1;
   try {
     engine->text.reset();
-    engine->text_stream.reset(SherpaOnnxCreateOfflineStream(engine->recognizer.get()));
+    auto recognizer = engine->recognizer.get();
+    engine->text_stream.reset(engine->words.empty()
+                                  ? SherpaOnnxCreateOfflineStream(recognizer)
+                                  : SherpaOnnxCreateOfflineStreamWithHotwords(recognizer, engine->words.c_str()));
     SherpaOnnxAcceptWaveformOffline(engine->text_stream.get(), kSampleRate, pcm, n);
     SherpaOnnxDecodeOfflineStream(engine->recognizer.get(), engine->text_stream.get());
     engine->text.reset(SherpaOnnxGetOfflineStreamResult(engine->text_stream.get()));

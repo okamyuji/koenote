@@ -2,6 +2,7 @@ package work.okamyuji.koenote.core
 
 import okio.FileSystem
 import okio.Path
+import okio.Path.Companion.toPath
 
 /** 同梱したモデルの設定と、ファイルの場所 */
 class ModelFiles(val config: ModelConfig, val diarization: DiarizationConfig, private val root: Path) {
@@ -9,6 +10,10 @@ class ModelFiles(val config: ModelConfig, val diarization: DiarizationConfig, pr
     fun asr(key: String): String = config.files[key]?.let { "${root / "asr" / it}" }.orEmpty()
 
     val diarizationModel: String = "${root / "diarization" / diarization.file}"
+
+    /** 登録した言葉のうち、このモデルに渡せるもの */
+    fun usableWords(fs: FileSystem, words: List<String>): List<String> =
+        if (config.type == "transducer") usableWords(words, readVocabulary(fs, asr("tokens").toPath())) else emptyList()
 
     /** 使わない設定なら空文字になる */
     val punctuationModel: String = punctuation(PUNCTUATION)

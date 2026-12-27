@@ -34,7 +34,7 @@ import work.okamyuji.koenote.native.kn_transcribe
 
 private const val ERROR_BYTES = 512
 
-class NativeEngine(files: ModelFiles) : SpeechEngine {
+class NativeEngine(files: ModelFiles, words: List<String> = emptyList()) : SpeechEngine {
     private val engine = memScoped {
         val error = allocArray<ByteVar>(ERROR_BYTES)
         val config = alloc<kn_config> {
@@ -48,6 +48,8 @@ class NativeEngine(files: ModelFiles) : SpeechEngine {
             diarization = files.diarizationModel.cstr.ptr
             punctuation = files.punctuationModel.cstr.ptr
             punctuation_vocab = files.punctuationVocab.cstr.ptr
+            this.words = words.joinToString("/").cstr.ptr
+            word_score = files.config.wordScore.toFloat()
             feature_dim = files.config.featureDim
             threads = files.config.threads
             diarization_threads = files.diarization.threads

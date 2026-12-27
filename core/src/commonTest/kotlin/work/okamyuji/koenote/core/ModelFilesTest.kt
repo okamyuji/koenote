@@ -48,6 +48,17 @@ class ModelFilesTest {
     }
 
     @Test
+    fun `登録した言葉は対応する種類のモデルにだけ渡す`() {
+        val words = listOf("川口", "川田")
+        put("asr/t.txt", "川 1\n口 2")
+        assertEquals(emptyList(), loadModelFiles(fs, root).usableWords(fs, words))
+        listOf("e.onnx", "d.onnx", "j.onnx").forEach { put("asr/$it") }
+        val json = fs.read(root / "asr/model.json") { readUtf8() }.replace("sense_voice", "transducer")
+        put("asr/model.json", json.replace("\"model\":\"m.onnx\"", "\"encoder\":\"e.onnx\",\"decoder\":\"d.onnx\",\"joiner\":\"j.onnx\""))
+        assertEquals(listOf("川口"), loadModelFiles(fs, root).usableWords(fs, words))
+    }
+
+    @Test
     fun `句読点を付ける設定のときだけ句読点のモデルを使う`() {
         assertEquals("" to "", loadModelFiles(fs, root).let { it.punctuationModel to it.punctuationVocab })
         val json = fs.read(root / "asr/model.json") { readUtf8() }

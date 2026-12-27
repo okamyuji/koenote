@@ -21,6 +21,8 @@ import work.okamyuji.koenote.core.RecordingStore
 import work.okamyuji.koenote.core.SpeechModel
 import work.okamyuji.koenote.core.TranscriptionWorker
 import work.okamyuji.koenote.core.installModels
+import work.okamyuji.koenote.core.ModelFiles
+import work.okamyuji.koenote.core.WordStore
 import work.okamyuji.koenote.core.loadModelFiles
 import java.util.Date
 
@@ -37,13 +39,19 @@ open class KoenoteApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         val store = RecordingStore(FileSystem.SYSTEM, filesDir.toOkioPath() / "recordings")
+        val words = WordStore(FileSystem.SYSTEM, filesDir.toOkioPath() / "words.txt")
         val controller = RecordingController(
             store = store,
             microphone = AndroidMicrophone(),
             scope = scope,
             now = System::currentTimeMillis,
             freeBytes = { StatFs(filesDir.path).availableBytes },
-            newWorker = { id -> TranscriptionWorker(store, id, ::loadModel) },
+            newWorker = { id -> 
+                TranscriptionWorker(store, id) {
+                    val files = loadFiles()
+                    SpeechModel(files.config) { NativeEngine(files, files.usableWords(FileSystem.SYSTEM, words.read())) }
+                }
+            },
         )
         model = AppModel(
             controller = controller,
@@ -53,8 +61,10 @@ open class KoenoteApplication : Application() {
                 requestMicrophone = { activity?.requestMicrophone() ?: false },
                 formatDate = { DateFormat.format("yyyy年M月d日 H:mm", Date(it)).toString() },
                 licenses = ::readLicenses,
+                usableWords = { loadFiles().usableWords(FileSystem.SYSTEM, it) },
             ),
             store = store,
+            words = words,
             scope = scope,
         )
         scope.launch {
@@ -76,12 +86,13 @@ open class KoenoteApplication : Application() {
         model.controller.releaseMemory()
     }
 
-    private fun loadModel(): SpeechModel {
+    /** 録音の処理と言葉の確認が同時に呼んでも、複製は1回ずつ行う */
+    @Synchronized
+    private fun loadFiles(): ModelFiles {
         val root = filesDir.toOkioPath() / "models"
         val manifest = assets.open("models/manifest.txt").use { it.readBytes().decodeToString() }
         installModels(FileSystem.SYSTEM, root, manifest) { assets.open("models/$it").source() }
-        val files = loadModelFiles(FileSystem.SYSTEM, root)
-        return SpeechModel(files.config) { NativeEngine(files) }
+        return loadModelFiles(FileSystem.SYSTEM, root)
     }
 
     private fun readLicenses(): List<License> = assets.list("models/licenses").orEmpty().sorted().map { name ->

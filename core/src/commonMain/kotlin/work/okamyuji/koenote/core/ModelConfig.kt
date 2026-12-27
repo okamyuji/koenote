@@ -21,6 +21,8 @@ data class ModelConfig(
     val chunk: ChunkConfig,
     /** 句読点をあまり出さないモデルで使う */
     val addPunctuation: Boolean = false,
+    /** 登録した言葉を優先する強さ。`transducer`だけで使う */
+    val wordScore: Double = 3.0,
 )
 
 @Serializable
@@ -47,6 +49,7 @@ fun parseModelConfig(json: String, exists: (String) -> Boolean): Result<ModelCon
     checkRange("maxSeconds", config.chunk.maxSeconds, 1.0..60.0)
     checkRange("silenceSeconds", config.chunk.silenceSeconds, 0.1..5.0)
     checkRange("searchSeconds", config.chunk.searchSeconds, 0.5..config.chunk.maxSeconds)
+    checkRange("wordScore", config.wordScore, 0.5..10.0)
     checkRange("speechThreshold", config.chunk.speechThreshold, 0.05..0.95)
     config
 }

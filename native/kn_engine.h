@@ -22,11 +22,13 @@ typedef struct {
   const char *diarization;
   const char *punctuation;  // 空なら句読点を付けない
   const char *punctuation_vocab;
+  const char *words;  // 優先する言葉を「/」で区切る。空なら使わない。transducerだけで使える
   int32_t feature_dim;
   int32_t threads;
   int32_t diarization_threads;
   int32_t diarization_chunk_ms;
   float speech_threshold;
+  float word_score;
 } kn_config;
 
 typedef struct {

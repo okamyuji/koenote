@@ -108,6 +108,28 @@ static std::string creation_error(const kn_config &config) {
   return error[0] ? error : "理由なし";
 }
 
+static std::string text_with(const kn_config &base, const char *words, float score, const std::vector<float> &pcm) {
+  kn_config config = base;
+  config.words = words;
+  config.word_score = score;
+  char error[256] = "";
+  kn_engine *engine = kn_create(&config, error, sizeof error);
+  if (!engine) return error;
+  kn_text text = {};
+  std::string joined = "失敗";
+  if (kn_transcribe(engine, pcm.data(), (int32_t)pcm.size(), &text)) {
+    joined.clear();
+    for (int i = 0; i < text.count; i++) joined += text.tokens[i];
+  }
+  kn_destroy(engine);
+  return joined;
+}
+
+static void test_words(const kn_config &config, const std::vector<float> &pcm) {
+  check(text_with(config, "川口花/てんすう", 5, pcm).find("てんすう") != std::string::npos, "登録した言葉を優先する");
+  check(text_with(config, "川口花/コーヒーズ", 3, pcm).find("絶望的") != std::string::npos, "関係のない言葉を登録しても本文が変わらない");
+}
+
 static void test_failures(const kn_config &config, const std::string &missing) {
   kn_config broken = config;
   broken.encoder = missing.c_str();
@@ -135,7 +157,7 @@ int main(int argc, char **argv) {
               diarization = root + "/models/diarization/diarization.onnx",
               punctuation = root + "/models/punctuation/punctuation.onnx", vocab = root + "/models/punctuation/vocab.txt";
   kn_config config = {"transducer", encoder.c_str(), decoder.c_str(), joiner.c_str(), "", tokens.c_str(),
-                      vad.c_str(),  diarization.c_str(), punctuation.c_str(), vocab.c_str(), 80, 2, 2, 27200, 0.4f};
+                      vad.c_str(),  diarization.c_str(), punctuation.c_str(), vocab.c_str(), "", 80, 2, 2, 27200, 0.4f, 3.0f};
   char error[256] = "";
   kn_engine *engine = kn_create(&config, error, sizeof error);
   check(engine != nullptr, "正しい設定で作れる");
@@ -149,6 +171,7 @@ int main(int argc, char **argv) {
     test_speakers(engine, pcm);
     kn_destroy(engine);
   }
+  test_words(config, read_wav(root + "/native/deps/audio/speech.wav"));
   test_failures(config, asr + "missing.onnx");
   return failures ? 1 : 0;
 }

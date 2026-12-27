@@ -44,6 +44,7 @@ import work.okamyuji.koenote.core.RecordingStatus
 import work.okamyuji.koenote.core.RecordingStore
 import work.okamyuji.koenote.core.SpeechModel
 import work.okamyuji.koenote.core.TranscriptionWorker
+import work.okamyuji.koenote.core.WordStore
 import work.okamyuji.koenote.core.loadModelFiles
 import work.okamyuji.koenote.ui.App
 import kotlin.coroutines.resume
@@ -59,6 +60,7 @@ class KoenoteApp {
     init {
         val root = recordingsDirectory()
         val store = RecordingStore(fs, root)
+        val words = WordStore(fs, root / "words.txt")
         val controller = RecordingController(
             store = store,
             microphone = IosMicrophone(),
@@ -68,7 +70,7 @@ class KoenoteApp {
             newWorker = { id ->
                 TranscriptionWorker(store, id) {
                     val files = loadModelFiles(fs, models)
-                    SpeechModel(files.config) { NativeEngine(files) }
+                    SpeechModel(files.config) { NativeEngine(files, files.usableWords(fs, words.read())) }
                 }
             },
         )
@@ -84,8 +86,10 @@ class KoenoteApp {
                 requestMicrophone = ::requestMicrophone,
                 formatDate = { dates.stringFromDate(NSDate.dateWithTimeIntervalSince1970(it / 1000.0)) },
                 licenses = ::readLicenses,
+                usableWords = { loadModelFiles(fs, models).usableWords(fs, it) },
             ),
             store = store,
+            words = words,
             scope = scope,
         )
         NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationDidReceiveMemoryWarningNotification, null, null) {

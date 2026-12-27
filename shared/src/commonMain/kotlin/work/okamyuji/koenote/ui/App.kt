@@ -42,6 +42,7 @@ private fun UnlockedScreen(model: AppModel) {
     state.id?.let { return RecordingScreen(model, it, state) }
     when (val current = screen) {
         is Screen.Detail -> DetailScreen(model, current.id, current.editing, state)
+        is Screen.Words -> WordsScreen(model, current)
         Screen.Licenses -> LicensesScreen(model)
         Screen.List -> ListScreen(model, state)
     }

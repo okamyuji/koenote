@@ -41,6 +41,7 @@ fun ListScreen(model: AppModel, state: RecordingState) {
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
             )
+            TextButton(onClick = model::showWords) { Text("言葉の登録") }
             TextButton(onClick = { model.show(Screen.Licenses) }) { Text("ライセンス") }
         }
         Column(

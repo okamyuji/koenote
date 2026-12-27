@@ -44,13 +44,7 @@ class RecordingStore(private val fs: FileSystem, private val root: Path) {
         Transcript(id, createdAt = createdAt(id) ?: 0, modelId = "", samples = samples)
     }
 
-    /** 別名で書いてから置き換えるので、途中で落ちても前の内容が残る */
-    fun save(transcript: Transcript) {
-        val target = transcript(transcript.id)
-        val temporary = root / transcript.id / "transcript.json.tmp"
-        fs.write(temporary) { writeUtf8(json.encodeToString(transcript)) }
-        fs.atomicMove(temporary, target)
-    }
+    fun save(transcript: Transcript) = fs.writeSafely(transcript(transcript.id), json.encodeToString(transcript))
 
     fun delete(id: String) = fs.deleteRecursively(root / id)
 
@@ -92,4 +86,11 @@ class RecordingStore(private val fs: FileSystem, private val root: Path) {
     private fun transcript(id: String) = root / id / "transcript.json"
 
     private fun createdAt(id: String) = id.substringBefore('-').toLongOrNull()
+}
+
+/** 別名で書いてから置き換えるので、途中で落ちても前の内容が残る */
+internal fun FileSystem.writeSafely(target: Path, text: String) {
+    val temporary = target.parent!! / "${target.name}.tmp"
+    write(temporary) { writeUtf8(text) }
+    atomicMove(temporary, target)
 }

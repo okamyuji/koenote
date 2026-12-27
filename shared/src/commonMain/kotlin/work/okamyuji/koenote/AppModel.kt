@@ -18,6 +18,7 @@ import work.okamyuji.koenote.core.RecordingStore
 import work.okamyuji.koenote.core.SAMPLE_RATE
 import work.okamyuji.koenote.core.Transcript
 import work.okamyuji.koenote.core.Utterance
+import work.okamyuji.koenote.core.WordStore
 import work.okamyuji.koenote.core.editText
 
 private const val PREVIEW_LENGTH = 60
@@ -28,6 +29,11 @@ sealed interface Screen {
     data class Detail(val id: String, val editing: Boolean = false) : Screen
 
     data object Licenses : Screen
+
+    /** 施錠されて画面が消えても、書きかけの言葉を残す */
+    class Words(words: kotlin.collections.List<String>) : Screen {
+        val field = TextFieldState(words.joinToString("\n"))
+    }
 }
 
 /** いま直している1つの発言。長い会話でも、入力欄はこの1つだけを作る */
@@ -55,6 +61,8 @@ class Platform(
     val requestMicrophone: suspend () -> Boolean,
     val formatDate: (Long) -> String,
     val licenses: () -> List<License>,
+    /** 渡した言葉のうち、文字起こしのモデルで使えるもの */
+    val usableWords: suspend (List<String>) -> List<String>,
 )
 
 /** 画面が作り直されても残る状態。プロセスに1つだけ作る */
@@ -63,6 +71,7 @@ class AppModel(
     val lock: AppLock,
     val platform: Platform,
     private val store: RecordingStore,
+    private val words: WordStore,
     private val scope: CoroutineScope,
 ) {
     private val summaries = MutableStateFlow<List<RecordingSummary>>(emptyList())
@@ -93,6 +102,25 @@ class AppModel(
         platform.player.stop()
         currentMessage.value = null
         currentScreen.value = screen
+    }
+
+    fun showWords() = commitEdit { open(Screen.Words(words.read())) }
+
+    /** 保存してから一覧に戻り、使えない言葉があれば伝える */
+    fun finishWords(screen: Screen.Words) {
+        scope.launch {
+            currentMessage.value = messageOf("保存できませんでした") {
+                words.write(screen.field.text.toString())
+                open(Screen.List)
+                messageOf("登録した言葉を確かめられませんでした") { unusableWords(words.read()) }
+            }
+        }
+    }
+
+    private suspend fun unusableWords(saved: List<String>): String? {
+        val unusable = saved - platform.usableWords(saved).toSet()
+        if (unusable.isEmpty()) return null
+        return unusable.joinToString("", postfix = "は使えません。英数字、記号、モデルの知らない漢字を含まない言葉にしてください") { "「$it」" }
     }
 
     fun startRecording() {
@@ -178,7 +206,7 @@ class AppModel(
     }
 
     fun onBackground() {
-        commitEdit()
+        commitEdit { (currentScreen.value as? Screen.Words)?.let { words.write(it.field.text.toString()) } }
         platform.player.stop()
         lock.lock()
     }
@@ -186,6 +214,8 @@ class AppModel(
     private suspend fun messageOf(failure: String, action: suspend () -> String?): String? = try {
         action()
     } catch (e: IOException) {
+        "$failure: ${e.message}"
+    } catch (e: IllegalArgumentException) {
         "$failure: ${e.message}"
     }
 

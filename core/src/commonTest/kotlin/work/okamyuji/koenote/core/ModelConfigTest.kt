@@ -76,6 +76,9 @@ class ModelConfigTest {
         assertContains(reason(json(threshold = 0.0)), "speechThreshold")
         assertContains(reason(json(threshold = 1.0)), "speechThreshold")
         assertContains(reason(json(id = " ")), "id")
+        listOf(0.4, 10.1).forEach { score ->
+            assertContains(reason(json().replace("\"threads\"", "\"wordScore\":$score,\"threads\"")), "wordScore")
+        }
     }
 
     @Test

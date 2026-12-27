@@ -10,7 +10,7 @@ internal object NativeBridge {
         System.loadLibrary("koenote")
     }
 
-    external fun create(strings: Array<String>, numbers: IntArray, threshold: Float): Long
+    external fun create(strings: Array<String>, numbers: IntArray, threshold: Float, wordScore: Float): Long
 
     external fun destroy(handle: Long)
 
@@ -27,7 +27,7 @@ internal object NativeBridge {
     external fun nextSpeakers(handle: Long): ByteArray?
 }
 
-class NativeEngine(files: ModelFiles) : SpeechEngine {
+class NativeEngine(files: ModelFiles, words: List<String> = emptyList()) : SpeechEngine {
     private val handle = NativeBridge.create(
         arrayOf(
             files.config.type,
@@ -40,9 +40,11 @@ class NativeEngine(files: ModelFiles) : SpeechEngine {
             files.diarizationModel,
             files.punctuationModel,
             files.punctuationVocab,
+            words.joinToString("/"),
         ),
         intArrayOf(files.config.featureDim, files.config.threads, files.diarization.threads, files.diarization.chunkMs),
         files.config.chunk.speechThreshold.toFloat(),
+        files.config.wordScore.toFloat(),
     )
 
     override fun isSpeech(window: FloatArray) = NativeBridge.isSpeech(handle, window)
