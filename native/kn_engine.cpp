@@ -143,10 +143,6 @@ int32_t kn_is_speech(kn_engine *engine, const float *window) {
   return SherpaOnnxVoiceActivityDetectorDetectedWithStream(vad, stream);
 }
 
-void kn_reset_speech(kn_engine *engine) {
-  SherpaOnnxVoiceActivityDetectorResetWithStream(engine->vad.get(), engine->speech.get());
-}
-
 int32_t kn_transcribe(kn_engine *engine, const float *pcm, int32_t n, kn_text *out) {
   *out = {};
   if (n < kMinTextSamples) return 1;

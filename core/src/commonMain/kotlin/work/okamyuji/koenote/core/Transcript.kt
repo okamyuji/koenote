@@ -26,6 +26,7 @@ data class Utterance(
 @Serializable
 data class Gap(val at: Long, val epochMs: Long)
 
+/** [slots]は、話者分離が付けた番号から[Speaker.id]への対応。統合した番号は統合先を指す */
 @Serializable
 data class Transcript(
     val id: String,
@@ -37,5 +38,5 @@ data class Transcript(
     val speakers: List<Speaker> = emptyList(),
     val utterances: List<Utterance> = emptyList(),
     val gaps: List<Gap> = emptyList(),
-    val mergedSpeakers: Map<Int, Int> = emptyMap(),
+    val slots: Map<Int, Int> = emptyMap(),
 )

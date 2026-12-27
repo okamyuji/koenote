@@ -45,7 +45,6 @@ void kn_destroy(kn_engine *engine);
 
 // KN_SPEECH_WINDOW個の標本を渡し、発話中なら1を返す
 int32_t kn_is_speech(kn_engine *engine, const float *window);
-void kn_reset_speech(kn_engine *engine);
 
 // 成功なら1、失敗なら0
 int32_t kn_transcribe(kn_engine *engine, const float *pcm, int32_t n, kn_text *out);

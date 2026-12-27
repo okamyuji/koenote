@@ -56,8 +56,9 @@ static void test_short_text(kn_engine *engine) {
 
 static void test_speech(kn_engine *engine, const std::vector<float> &pcm) {
   check(count_speech(engine, pcm) > (int)(pcm.size() / KN_SPEECH_WINDOW / 2), "話している間を発話と判定する");
-  kn_reset_speech(engine);
-  check(count_speech(engine, std::vector<float>(32000)) == 0, "無音を発話と判定しない");
+  std::vector<float> silence(32000);
+  count_speech(engine, silence);
+  check(count_speech(engine, silence) == 0, "話し終えたあとの無音を発話と判定しない");
 }
 
 static void test_speakers(kn_engine *engine, const std::vector<float> &pcm) {

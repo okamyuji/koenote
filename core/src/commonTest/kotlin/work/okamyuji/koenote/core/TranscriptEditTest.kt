@@ -15,6 +15,7 @@ class TranscriptEditTest {
             Utterance(2, 1000, 2000, 2, "こんにちは"),
             Utterance(3, 2000, 3000, 1, "またね"),
         ),
+        slots = mapOf(0 to 1, 1 to 2),
     )
 
     private fun Transcript.texts() = utterances.map { it.text }
@@ -64,13 +65,13 @@ class TranscriptEditTest {
         assertEquals(listOf<Int?>(2, 2, 2), merged.speakerIds())
         assertEquals(transcript.texts(), merged.texts())
         assertEquals(listOf(true, false, true), merged.utterances.map { it.speakerEdited })
-        assertEquals(mapOf(1 to 2), merged.mergedSpeakers)
+        assertEquals(mapOf(0 to 2, 1 to 2), merged.slots)
     }
 
     @Test
     fun `統合を重ねても最後の発言者につながる`() {
         val merged = transcript.addSpeaker(3).mergeSpeakers(1, 2).mergeSpeakers(2, 3)
-        assertEquals(mapOf(1 to 3, 2 to 3), merged.mergedSpeakers)
+        assertEquals(mapOf(0 to 3, 1 to 3), merged.slots)
     }
 
     @Test
@@ -99,6 +100,7 @@ class TranscriptEditTest {
         val split = transcript.splitUtterance(1, 1)
         assertEquals(listOf("お", "はよう"), split.texts().take(2))
         assertEquals(250, split.utterances[1].start)
+        assertEquals(1400, transcript.splitUtterance(2, 2).utterances[2].start)
         assertEquals(emptyList(), split.utterances[0].tokens)
         assertEquals(emptyList(), split.utterances[1].tokens)
     }

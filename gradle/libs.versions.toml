@@ -8,6 +8,7 @@ coroutines = "1.11.0"
 biometric = "1.4.0"
 activity = "1.13.1"
 kover = "0.9.11"
+pitest = "1.31.1"
 
 [libraries]
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
@@ -17,6 +18,7 @@ coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", ve
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "biometric" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+pitest = { module = "org.pitest:pitest-command-line", version.ref = "pitest" }
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

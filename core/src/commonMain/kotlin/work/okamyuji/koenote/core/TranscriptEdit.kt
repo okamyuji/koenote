@@ -23,7 +23,7 @@ fun Transcript.mergeSpeakers(from: Int, into: Int): Transcript {
     return copy(
         speakers = speakers.filter { it.id != from },
         utterances = utterances.map { if (it.speakerId == from) it.copy(speakerId = into, speakerEdited = true) else it },
-        mergedSpeakers = mergedSpeakers.mapValues { if (it.value == from) into else it.value } + (from to into),
+        slots = slots.mapValues { if (it.value == from) into else it.value },
     )
 }
 
@@ -57,9 +57,9 @@ fun Transcript.editText(utteranceId: Int, text: String): Transcript = updateUtte
 
 internal fun defaultSpeaker(id: Int) = Speaker(id, "話者$id")
 
-internal fun Transcript.nextUtteranceId(): Int = (utterances.maxOfOrNull { it.id } ?: 0) + 1
+internal fun Transcript.nextUtteranceId(): Int = (utterances.map { it.id } + 0).max() + 1
 
-private fun Transcript.nextSpeakerId(): Int = (speakers.map { it.id } + mergedSpeakers.keys + 0).max() + 1
+internal fun Transcript.nextSpeakerId(): Int = (speakers.map { it.id } + 0).max() + 1
 
 private fun Transcript.updateUtterance(id: Int, change: (Utterance) -> Utterance): Transcript {
     val changed = utterances.map { if (it.id == id) change(it) else it }
@@ -69,5 +69,5 @@ private fun Transcript.updateUtterance(id: Int, change: (Utterance) -> Utterance
 /** 先頭からの文字数がちょうど[length]になる単語の位置。単語の途中ならnull */
 private fun List<Token>.indexAtLength(length: Int): Int? {
     val ends = runningFold(0) { sum, token -> sum + token.text.length }
-    return ends.indexOf(length).takeIf { it in 1 until size }
+    return indices.firstOrNull { ends[it] == length }
 }
