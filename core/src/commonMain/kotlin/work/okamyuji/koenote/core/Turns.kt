@@ -7,6 +7,9 @@ private const val MAX_SPEAKERS = 8
 private const val LOOK_BEHIND_SAMPLES = 3200
 private const val LOOK_AHEAD_SAMPLES = 6400
 private const val MIN_TURN_SAMPLES = SAMPLE_RATE * 6L / 10
+private const val MIN_PART_SAMPLES = SAMPLE_RATE * 3L / 2
+private const val LAST_WORD_SAMPLES = SAMPLE_RATE * 6L / 10
+private const val SENTENCE_ENDS = "。？！?!"
 private const val SNAP_SAMPLES = SAMPLE_RATE * 8L / 10
 private const val CLOSING_MARKS = "。、！？!?…」』）)"
 
@@ -34,14 +37,41 @@ class SpeakerTimeline {
 
 data class Turn(val speaker: Int?, val tokens: List<Token>)
 
-/** 単語の並びを、話者が変わる所で分ける */
+/**
+ * 単語の並びを、話者が変わる所で分ける。話者は文ごとに決める。
+ * 文の途中の交代は、どの人も[MIN_PART_SAMPLES]以上続けて話しているときだけ認める。
+ */
 fun buildTurns(tokens: List<Token>, timeline: SpeakerTimeline): List<Turn> {
-    val speakers = tokens.map { timeline.speakerAt(it.start) }
-    val first = speakers.firstOrNull { it != null }
+    val first = tokens.firstNotNullOfOrNull { timeline.speakerAt(it.start) }
+    return tokens.sentences().fold(mutableListOf()) { result, sentence ->
+        val fallback = if (result.isEmpty()) first else result.last().speaker
+        sentence.bySpeaker(timeline, fallback).forEach { turn ->
+            if (result.lastOrNull()?.speaker == turn.speaker && result.isNotEmpty()) turn.tokens.forEach(result::append) else result += turn
+        }
+        result
+    }
+}
+
+private fun List<Token>.sentences(): List<List<Token>> = fold(mutableListOf<MutableList<Token>>()) { result, token ->
+    val ended = result.lastOrNull()?.last()?.text?.last()?.let(SENTENCE_ENDS::contains) ?: true
+    if (ended && (result.isEmpty() || !token.isClosingMark())) result += mutableListOf(token) else result.last() += token
+    result
+}
+
+private fun List<Token>.bySpeaker(timeline: SpeakerTimeline, fallback: Int?): List<Turn> {
+    val end = last().start + LAST_WORD_SAMPLES
+    val parts = splitAtSpeakers(timeline, fallback)
+    val starts = parts.map { it.tokens.first().start } + end
+    if (starts.zipWithNext().all { (from, to) -> to - from >= MIN_PART_SAMPLES }) return parts
+    return listOf(Turn(timeline.speakerIn(first().start, end) ?: fallback, this))
+}
+
+private fun List<Token>.splitAtSpeakers(timeline: SpeakerTimeline, fallback: Int?): List<Turn> {
+    val speakers = map { timeline.speakerAt(it.start) }
     val runs = mutableListOf<Turn>()
-    tokens.forEachIndexed { index, token ->
+    forEachIndexed { index, token ->
         val last = runs.lastOrNull()
-        val current = speakers[index] ?: last?.speaker ?: first
+        val current = speakers[index] ?: last?.speaker ?: fallback
         if (last != null && last.speaker == current) runs.append(token) else runs += Turn(current, listOf(token))
     }
     return absorbShortTurns(runs).let(::settleBoundaries)

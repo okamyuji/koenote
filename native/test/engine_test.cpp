@@ -54,6 +54,25 @@ static void test_short_text(kn_engine *engine) {
   check(kn_transcribe(engine, silence.data(), 1600, &text) == 1, "0.1秒の音声を処理できる");
 }
 
+static std::string punctuate(kn_engine *engine, const std::u16string &text) {
+  std::vector<uint8_t> marks(text.size() + 1, 9);
+  if (!kn_punctuate(engine, reinterpret_cast<const uint16_t *>(text.data()), (int32_t)text.size(), marks.data())) return "失敗";
+  std::string result;
+  for (size_t i = 0; i < text.size(); i++) result += static_cast<char>('0' + marks[i]);
+  return marks[text.size()] == 9 ? result : "範囲外に書いた";
+}
+
+static void test_punctuation(kn_engine *engine) {
+  // 明日の会議は何時からですか？資料は私が用意しておくので、先に始めていてください。
+  check(punctuate(engine, u"明日の会議は何時からですか資料は私が用意しておくので先に始めていてください") ==
+            "0000000000003000000000000100000000002",
+        "句読点と疑問符の位置が分かる");
+  check(punctuate(engine, u"𠮟A\u00e9").size() == 4, "語彙にない文字を渡しても落ちない");
+  check(punctuate(engine, std::u16string(KN_MAX_PUNCTUATED, u'あ')).size() == KN_MAX_PUNCTUATED, "上限の長さを処理できる");
+  check(punctuate(engine, std::u16string(KN_MAX_PUNCTUATED + 1, u'あ')) == "失敗", "上限を超えたら失敗を返す");
+  check(punctuate(engine, u"") == "失敗", "空なら失敗を返す");
+}
+
 static void test_speech(kn_engine *engine, const std::vector<float> &pcm) {
   check(count_speech(engine, pcm) > (int)(pcm.size() / KN_SPEECH_WINDOW / 2), "話している間を発話と判定する");
   std::vector<float> silence(32000);
@@ -99,6 +118,9 @@ static void test_failures(const kn_config &config, const std::string &missing) {
   broken = config;
   broken.encoder = config.tokens;
   check(!creation_error(broken).empty(), "壊れたモデルでも落ちずに失敗を返す");
+  broken = config;
+  broken.punctuation_vocab = config.tokens;
+  check(creation_error(broken).find("[CLS]") != std::string::npos, "語彙の取り違えを理由に含める");
   kn_destroy(nullptr);
 }
 
@@ -110,16 +132,19 @@ int main(int argc, char **argv) {
   std::string root = argv[1], asr = root + "/models/kanaria/";
   std::string encoder = asr + "encoder.q8.onnx", decoder = asr + "decoder.onnx", joiner = asr + "joiner.onnx",
               tokens = asr + "tokens.txt", vad = root + "/models/vad/silero_vad.onnx",
-              diarization = root + "/models/diarization/diarization.onnx";
+              diarization = root + "/models/diarization/diarization.onnx",
+              punctuation = root + "/models/punctuation/punctuation.onnx", vocab = root + "/models/punctuation/vocab.txt";
   kn_config config = {"transducer", encoder.c_str(), decoder.c_str(), joiner.c_str(), "", tokens.c_str(),
-                      vad.c_str(),  diarization.c_str(), 80, 2, 2, 27200, 0.4f};
+                      vad.c_str(),  diarization.c_str(), punctuation.c_str(), vocab.c_str(), 80, 2, 2, 27200, 0.4f};
   char error[256] = "";
   kn_engine *engine = kn_create(&config, error, sizeof error);
   check(engine != nullptr, "正しい設定で作れる");
+  if (!engine) fprintf(stderr, "%s\n", error);
   if (engine) {
     auto pcm = read_wav(root + "/native/deps/audio/speech.wav");
     test_text(engine, pcm);
     test_short_text(engine);
+    test_punctuation(engine);
     test_speech(engine, pcm);
     test_speakers(engine, pcm);
     kn_destroy(engine);

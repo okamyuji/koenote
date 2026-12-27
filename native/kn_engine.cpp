@@ -1,5 +1,6 @@
 #include "kn_engine.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -7,8 +8,10 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
+#include "onnxruntime_cxx_api.h"
 #include "sherpa-onnx-c-api.h"
 
 namespace {
@@ -19,6 +22,8 @@ constexpr float kVadMaxSpeechSeconds = 30;
 constexpr float kVadBufferSeconds = 60;
 // これより短い音声はモデルが受け付けない
 constexpr int32_t kMinTextSamples = 1600;
+constexpr int32_t kPunctuationThreads = 2;
+constexpr int64_t kMarkKinds = 4;
 
 template <auto Destroy>
 struct Deleter {
@@ -99,6 +104,65 @@ Diarizer create_diarizer(const kn_config &c) {
   return require(Diarizer(SherpaOnnxCreateOnlineSpeakerDiarization(&config)), "話者分離のモデル");
 }
 
+// 語彙は1行に1つで、行番号が番号になる。使うのは1文字の行と、[CLS]などの印だけ
+class Punctuator {
+ public:
+  explicit Punctuator(const kn_config &c) : session_(nullptr) {
+    require_file(c.punctuation);
+    require_file(c.punctuation_vocab);
+    std::ifstream file(c.punctuation_vocab);
+    std::string word;
+    for (int64_t id = 0; std::getline(file, word); id++) {
+      // 配布元のファイルの改行はCRLF
+      if (!word.empty() && word.back() == '\r') word.pop_back();
+      vocab_.emplace(word, id);
+    }
+    for (auto mark : {"[CLS]", "[SEP]", "[UNK]"})
+      if (!vocab_.count(mark)) throw std::runtime_error(std::string("句読点の語彙に印がありません: ") + mark);
+    Ort::SessionOptions options;
+    options.SetIntraOpNumThreads(kPunctuationThreads);
+    session_ = Ort::Session(env_, c.punctuation, options);
+  }
+
+  void run(const uint16_t *text, int32_t n, uint8_t *marks) {
+    std::vector<int64_t> ids = {vocab_.at("[CLS]")};
+    for (int32_t i = 0; i < n; i++) ids.push_back(id_of(text[i]));
+    ids.push_back(vocab_.at("[SEP]"));
+    std::vector<int64_t> mask(ids.size(), 1), shape = {1, static_cast<int64_t>(ids.size())};
+    auto memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
+    Ort::Value inputs[] = {
+        Ort::Value::CreateTensor(memory, ids.data(), ids.size(), shape.data(), shape.size()),
+        Ort::Value::CreateTensor(memory, mask.data(), mask.size(), shape.data(), shape.size()),
+    };
+    const char *names[] = {"input_ids", "attention_mask"}, *output = "logits";
+    auto result = session_.Run(Ort::RunOptions{nullptr}, names, inputs, 2, &output, 1);
+    if (result[0].GetTensorTypeAndShapeInfo().GetElementCount() != ids.size() * kMarkKinds)
+      throw std::runtime_error("句読点の結果の形が違います");
+    auto scores = result[0].GetTensorData<float>() + kMarkKinds;
+    for (int32_t i = 0; i < n; i++, scores += kMarkKinds)
+      marks[i] = static_cast<uint8_t>(std::max_element(scores, scores + kMarkKinds) - scores);
+  }
+
+ private:
+  // サロゲートの片割れは語彙にないので[UNK]になる
+  int64_t id_of(uint16_t c) const {
+    std::string utf8;
+    if (c < 0x80) {
+      utf8 = {static_cast<char>(c)};
+    } else if (c < 0x800) {
+      utf8 = {static_cast<char>(0xC0 | c >> 6), static_cast<char>(0x80 | (c & 0x3F))};
+    } else {
+      utf8 = {static_cast<char>(0xE0 | c >> 12), static_cast<char>(0x80 | (c >> 6 & 0x3F)), static_cast<char>(0x80 | (c & 0x3F))};
+    }
+    auto found = vocab_.find(utf8);
+    return found == vocab_.end() ? vocab_.at("[UNK]") : found->second;
+  }
+
+  std::unordered_map<std::string, int64_t> vocab_;
+  Ort::Env env_;
+  Ort::Session session_;
+};
+
 }  // namespace
 
 // 宣言の順がそのまま破棄の逆順になる。ストリームは本体より先に破棄する
@@ -106,6 +170,7 @@ struct kn_engine {
   Vad vad;
   Recognizer recognizer;
   Diarizer diarizer;
+  std::unique_ptr<Punctuator> punctuator;
   OnlineStream speech;
   OnlineStream speakers;
   TextStream text_stream;
@@ -115,6 +180,7 @@ struct kn_engine {
       : vad(create_vad(c)),
         recognizer(create_recognizer(c)),
         diarizer(create_diarizer(c)),
+        punctuator(*c.punctuation ? std::make_unique<Punctuator>(c) : nullptr),
         speech(require(OnlineStream(SherpaOnnxVoiceActivityDetectorCreateStream(vad.get())), "発話判定の入力")),
         speakers(require(OnlineStream(SherpaOnnxOnlineSpeakerDiarizationCreateStream(diarizer.get())), "話者分離の入力")) {}
 };
@@ -159,6 +225,16 @@ int32_t kn_transcribe(kn_engine *engine, const float *pcm, int32_t n, kn_text *o
   if (!result) return 0;
   if (!result->timestamps || !result->tokens_arr) return !result->text || !*result->text;
   *out = {result->count, result->tokens_arr, result->timestamps};
+  return 1;
+}
+
+int32_t kn_punctuate(kn_engine *engine, const uint16_t *text, int32_t n, uint8_t *marks) {
+  if (!engine->punctuator || n < 1 || n > KN_MAX_PUNCTUATED) return 0;
+  try {
+    engine->punctuator->run(text, n, marks);
+  } catch (...) {
+    return 0;
+  }
   return 1;
 }
 

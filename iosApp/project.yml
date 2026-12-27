@@ -56,7 +56,7 @@ targets:
         ARCHS: arm64
         TARGETED_DEVICE_FAMILY: "1"
         CLANG_CXX_LANGUAGE_STANDARD: c++17
-        SYSTEM_HEADER_SEARCH_PATHS: $(SRCROOT)/../native/out/include
+        SYSTEM_HEADER_SEARCH_PATHS: $(SRCROOT)/../native/out/include $(SRCROOT)/../native/out/include/onnxruntime
         FRAMEWORK_SEARCH_PATHS: $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
         OTHER_LDFLAGS: -framework Shared -lsherpa-onnx -lonnxruntime -lc++
         "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(SRCROOT)/../native/out/ios-arm64

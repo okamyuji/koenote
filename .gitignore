@@ -7,6 +7,7 @@ native/out/
 native/deps/
 models/**/*.onnx
 models/**/tokens.txt
+models/punctuation/vocab.txt
 build/
 .cxx/
 .gradle/

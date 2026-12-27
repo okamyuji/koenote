@@ -9,6 +9,7 @@
   },
   "featureDim": 80,
   "threads": 2,
+  "addPunctuation": true,
   "chunk": {
     "maxSeconds": 15,
     "silenceSeconds": 0.4,

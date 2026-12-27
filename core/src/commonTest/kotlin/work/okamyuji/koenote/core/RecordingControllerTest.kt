@@ -53,6 +53,8 @@ private class OneWordEngine(private val log: MutableList<String>) : SpeechEngine
 
     override fun transcribe(pcm: FloatArray) = listOf(Token("あ", 0))
 
+    override fun punctuate(text: CharArray) = ByteArray(text.size)
+
     override fun feedSpeakers(pcm: FloatArray) {
         blocks++
     }

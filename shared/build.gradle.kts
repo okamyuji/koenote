@@ -16,6 +16,7 @@ val compileEngineForTest by tasks.registering(Exec::class) {
     commandLine(
         "xcrun", "-sdk", "iphonesimulator", "clang++", "-std=c++17", "-O2",
         "-target", "arm64-apple-ios17.0-simulator", "-I", rootDir.resolve("native/out/include").path,
+        "-isystem", rootDir.resolve("native/out/include/onnxruntime").path,
         "-c", source.path, "-o", engineObject.path,
     )
 }

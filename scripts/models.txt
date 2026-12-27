@@ -5,5 +5,7 @@ d5adbd7cc44de800307c89b55dfc3f6aa7888b071c553e367618c563d5f9071e models/kanaria/
 591d1ef10411dda0bda1d01c3d7f17d3e6b9bdf4127b617186fae724fd1ba254 models/kanaria/tokens.txt https://huggingface.co/Parakeet-Inc/kanaria/resolve/v1.0/onnx/v1_0/tokens.txt
 9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6 models/vad/silero_vad.onnx https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
 f8080df07a3d4f9410cca87d2af09f07d0d71eb293665a7913ae13a262af3040 models/diarization/diarization.onnx https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-nemotron-3-diarization-int8-2026-12-21.tar.bz2 sherpa-onnx-nemotron-3-diarization-int8-2026-12-21/nemotron-3-diarization.int8.onnx
+7c7e6fe6e9bb798db9a0ccb8b97bd77598fb1e85b5e71985751e863dee48184b models/punctuation/punctuation.onnx https://huggingface.co/AstroNier/japanese-punctuation-onnx/resolve/89f8d70475328ff9b3e992696604845abd3257db/punct.int8.onnx
+c635238aff81e279e52fc5dcc5ca67161498af249bbe04bdd3d2e044a5b06b34 models/punctuation/vocab.txt https://huggingface.co/AstroNier/japanese-punctuation-onnx/resolve/89f8d70475328ff9b3e992696604845abd3257db/vocab.txt
 # テスト用の音声（JVNV、CC BY-SA 4.0）。アプリには入れない
 8cddc59f9d10f8770a8742103f499c059b69f3b1c2fb2446ec5336e62570b5b2 native/deps/audio/speech48k.wav https://huggingface.co/datasets/litagin/jvnv_corpus_v1_no_nv/resolve/0ca4908ee5b9610bc3b739e1e67dff6120df0675/F2/F2_sad_regular_42.wav

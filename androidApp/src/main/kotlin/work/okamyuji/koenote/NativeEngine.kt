@@ -18,6 +18,8 @@ internal object NativeBridge {
 
     external fun transcribe(handle: Long, pcm: FloatArray, times: Array<FloatArray?>): ByteArray?
 
+    external fun punctuate(handle: Long, text: CharArray): ByteArray?
+
     external fun feedSpeakers(handle: Long, pcm: FloatArray)
 
     external fun finishSpeakers(handle: Long)
@@ -36,6 +38,8 @@ class NativeEngine(files: ModelFiles) : SpeechEngine {
             files.asr("tokens"),
             files.vadModel,
             files.diarizationModel,
+            files.punctuationModel,
+            files.punctuationVocab,
         ),
         intArrayOf(files.config.featureDim, files.config.threads, files.diarization.threads, files.diarization.chunkMs),
         files.config.chunk.speechThreshold.toFloat(),
@@ -49,6 +53,9 @@ class NativeEngine(files: ModelFiles) : SpeechEngine {
         val words = joined.decodeToString().split('\u0000')
         return times[0]!!.mapIndexed { index, seconds -> Token(words[index], (seconds * SAMPLE_RATE).toLong()) }
     }
+
+    override fun punctuate(text: CharArray): ByteArray =
+        checkNotNull(NativeBridge.punctuate(handle, text)) { "句読点を付けられませんでした" }
 
     override fun feedSpeakers(pcm: FloatArray) = NativeBridge.feedSpeakers(handle, pcm)
 

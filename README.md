@@ -22,7 +22,7 @@
 
 ## 使っているモデル
 
-文字起こしには[Kanaria v1.0](https://huggingface.co/Parakeet-Inc/kanaria)、話者分離には[Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization)を使います。推論は[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)が担当します。
+文字起こしには[Kanaria v1.0](https://huggingface.co/Parakeet-Inc/kanaria)、話者分離には[Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization)を使います。句読点は[japanese-punctuation-onnx](https://huggingface.co/AstroNier/japanese-punctuation-onnx)で補います。推論は[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)が担当します。
 
 声の似た人どうしが、1人の発言者にまとまることがあります。文字の誤りも残るので、大事な内容は音声を聞いて確かめてください。
 
@@ -81,6 +81,7 @@ open Koenote.xcodeproj
   },
   "featureDim": 80,
   "threads": 2,
+  "addPunctuation": true,
   "chunk": {
     "maxSeconds": 15,
     "silenceSeconds": 0.4,
@@ -96,6 +97,7 @@ open Koenote.xcodeproj
 | `files` | ファイル名。`sense_voice`では`model`と`tokens`だけを書く | — |
 | `featureDim` | 音響特徴量の次元数 | 1〜512 |
 | `threads` | 推論に使うスレッド数 | 1〜8 |
+| `addPunctuation` | 句読点を付け直すかどうか。モデルが句読点を出すなら書かない | `true`、`false` |
 | `maxSeconds` | 1回に文字にする音声の上限 | 1〜60 |
 | `silenceSeconds` | 発言の区切りとみなす無音の長さ | 0.1〜5 |
 | `searchSeconds` | 上限に達したとき、切る位置を探す範囲 | 0.5〜`maxSeconds` |

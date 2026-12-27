@@ -11,7 +11,7 @@ rm -rf build/bundle
 mkdir -p "$OUT"
 # ハードリンクにして、数百MBの複製を避ける
 cp -Rl "models/$MODEL" "$OUT/asr"
-cp -Rl models/diarization models/vad "$OUT/"
+cp -Rl models/diarization models/punctuation models/vad "$OUT/"
 cp -Rl licenses "$OUT/licenses"
 # Androidの初回起動で複製を照合するための一覧
 (cd "$OUT" && find . -type f ! -name manifest.txt | LC_ALL=C sort | sed 's|^\./||' | tr '\n' '\0' | xargs -0 shasum -a 256) > build/bundle/manifest.txt

@@ -38,6 +38,12 @@ fetch_source() {
   cp "$SRC/sherpa-onnx/c-api/c-api.h" "$OUT/include/sherpa-onnx-c-api.h"
 }
 
+# 句読点のモデルはonnxruntimeを直接呼ぶ
+copy_headers() {
+  mkdir -p "$OUT/include/onnxruntime"
+  cp "$1"/*.h "$OUT/include/onnxruntime/"
+}
+
 # fetch_zip <sha256> <展開先> <ファイル名>
 fetch_zip() {
   fetch "$1" "$DEPS/$3" "$ORT_URL/$3"
@@ -50,6 +56,7 @@ build_host() {
   mkdir -p "$OUT/host"
   cp "$DEPS/build/host/lib/libsherpa-onnx-c-api.dylib" "$OUT/host/"
   find "$DEPS/build/host/_deps" -name 'libonnxruntime*.dylib' -exec cp {} "$OUT/host/" \;
+  copy_headers "$DEPS/build/host/_deps/onnxruntime-src/include"
 }
 
 build_ios() {
@@ -67,6 +74,7 @@ build_ios() {
     libtool -static -o "$OUT/$name/libsherpa-onnx.a" "$DEPS/build/$name"/lib/*.a
     cp "$SHERPA_ONNXRUNTIME_LIB_DIR/onnxruntime.framework/onnxruntime" "$OUT/$name/libonnxruntime.a"
   done
+  copy_headers "$SHERPA_ONNXRUNTIME_INCLUDE_DIR"
   unset SHERPA_ONNXRUNTIME_LIB_DIR SHERPA_ONNXRUNTIME_INCLUDE_DIR
 }
 
@@ -83,6 +91,7 @@ build_android() {
   "$ndk/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-strip" --strip-unneeded \
     -o "$OUT/android/arm64-v8a/libsherpa-onnx-c-api.so" "$DEPS/build/android/lib/libsherpa-onnx-c-api.so"
   cp "$SHERPA_ONNXRUNTIME_LIB_DIR/libonnxruntime.so" "$OUT/android/arm64-v8a/"
+  copy_headers "$SHERPA_ONNXRUNTIME_INCLUDE_DIR"
   unset SHERPA_ONNXRUNTIME_LIB_DIR SHERPA_ONNXRUNTIME_INCLUDE_DIR
 }
 

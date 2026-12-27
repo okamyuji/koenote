@@ -109,8 +109,10 @@ class TranscriptionWorker(
         private suspend fun transcribe(chunk: SampleRange) {
             val available = audio.samples()
             val end = minOf(chunk.end, available)
-            val tokens = decodeTokens(engine().transcribe(audio.read(chunk.start, (end - chunk.start).toInt())))
+            val words = decodeTokens(engine().transcribe(audio.read(chunk.start, (end - chunk.start).toInt())))
                 .map { it.copy(start = it.start + chunk.start) }
+            val tokens =
+                if (model.config.addPunctuation) words.punctuated(chunk.continues, engine()::punctuate) else words
             val text = tokens.joinToString("") { it.text }
             edit {
                 val utterance = Utterance(it.nextUtteranceId(), chunk.start, end, null, text, tokens)

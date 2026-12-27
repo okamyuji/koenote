@@ -10,14 +10,23 @@ class ModelFiles(val config: ModelConfig, val diarization: DiarizationConfig, pr
 
     val diarizationModel: String = "${root / "diarization" / diarization.file}"
 
+    /** 使わない設定なら空文字になる */
+    val punctuationModel: String = punctuation(PUNCTUATION)
+
+    val punctuationVocab: String = punctuation(PUNCTUATION_VOCAB)
+
     val vadModel: String = "${root / VAD}"
+
+    private fun punctuation(path: String) = if (config.addPunctuation) "${root / path}" else ""
 }
 
 private const val VAD = "vad/silero_vad.onnx"
+private const val PUNCTUATION = "punctuation/punctuation.onnx"
+private const val PUNCTUATION_VOCAB = "punctuation/vocab.txt"
 
 /** 設定に誤りがあれば、理由つきの[IllegalArgumentException]を投げる */
 fun loadModelFiles(fs: FileSystem, root: Path): ModelFiles {
-    require(fs.exists(root / VAD)) { "ファイルがありません: $VAD" }
+    listOf(VAD, PUNCTUATION, PUNCTUATION_VOCAB).forEach { require(fs.exists(root / it)) { "ファイルがありません: $it" } }
     val asr = root / "asr"
     val diarization = root / "diarization"
     return ModelFiles(

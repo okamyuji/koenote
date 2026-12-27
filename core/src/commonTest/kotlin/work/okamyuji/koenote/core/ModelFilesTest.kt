@@ -18,6 +18,8 @@ class ModelFilesTest {
 
     init {
         put("vad/silero_vad.onnx")
+        put("punctuation/punctuation.onnx")
+        put("punctuation/vocab.txt")
         put("diarization/d.onnx")
         put("diarization/diarization.json", """{"file":"d.onnx","chunkMs":27200,"threads":2}""")
         put("asr/m.onnx")
@@ -44,6 +46,20 @@ class ModelFilesTest {
         assertEquals(27_200, files.diarization.chunkMs)
         assertEquals("/models/vad/silero_vad.onnx", files.vadModel)
     }
+
+    @Test
+    fun `句読点を付ける設定のときだけ句読点のモデルを使う`() {
+        assertEquals("" to "", loadModelFiles(fs, root).let { it.punctuationModel to it.punctuationVocab })
+        val json = fs.read(root / "asr/model.json") { readUtf8() }
+        put("asr/model.json", json.replace("\"threads\":2", "\"threads\":2,\"addPunctuation\":true"))
+        val files = loadModelFiles(fs, root)
+        assertEquals("/models/punctuation/punctuation.onnx", files.punctuationModel)
+        assertEquals("/models/punctuation/vocab.txt", files.punctuationVocab)
+    }
+
+    @Test
+    fun `句読点のファイルが足りなければ名前を伝える`() =
+        assertContains(reasonWithout("punctuation/vocab.txt"), "punctuation/vocab.txt")
 
     @Test
     fun `文字起こしのファイルが足りなければ名前を伝える`() = assertContains(reasonWithout("asr/m.onnx"), "m.onnx")

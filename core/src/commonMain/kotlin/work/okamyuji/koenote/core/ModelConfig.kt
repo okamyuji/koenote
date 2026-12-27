@@ -19,6 +19,8 @@ data class ModelConfig(
     val featureDim: Int,
     val threads: Int,
     val chunk: ChunkConfig,
+    /** 句読点をあまり出さないモデルで使う */
+    val addPunctuation: Boolean = false,
 )
 
 @Serializable

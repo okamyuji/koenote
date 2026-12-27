@@ -13,6 +13,9 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.readBytes
 import kotlinx.cinterop.toKStringFromUtf8
 import kotlinx.cinterop.refTo
+import kotlinx.cinterop.reinterpret
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
 import work.okamyuji.koenote.core.ModelFiles
 import work.okamyuji.koenote.core.SAMPLE_RATE
 import work.okamyuji.koenote.core.SpeechEngine
@@ -24,6 +27,7 @@ import work.okamyuji.koenote.native.kn_feed_speakers
 import work.okamyuji.koenote.native.kn_finish_speakers
 import work.okamyuji.koenote.native.kn_is_speech
 import work.okamyuji.koenote.native.kn_next_speakers
+import work.okamyuji.koenote.native.kn_punctuate
 import work.okamyuji.koenote.native.kn_speakers
 import work.okamyuji.koenote.native.kn_text
 import work.okamyuji.koenote.native.kn_transcribe
@@ -42,6 +46,8 @@ class NativeEngine(files: ModelFiles) : SpeechEngine {
             tokens = files.asr("tokens").cstr.ptr
             vad = files.vadModel.cstr.ptr
             diarization = files.diarizationModel.cstr.ptr
+            punctuation = files.punctuationModel.cstr.ptr
+            punctuation_vocab = files.punctuationVocab.cstr.ptr
             feature_dim = files.config.featureDim
             threads = files.config.threads
             diarization_threads = files.diarization.threads
@@ -59,6 +65,15 @@ class NativeEngine(files: ModelFiles) : SpeechEngine {
         List(text.count) { index ->
             Token(text.tokens!![index]!!.toKStringFromUtf8(), (text.times!![index] * SAMPLE_RATE).toLong())
         }
+    }
+
+    override fun punctuate(text: CharArray): ByteArray {
+        val marks = ByteArray(text.size)
+        val done = text.usePinned { chars ->
+            marks.usePinned { kn_punctuate(engine, chars.addressOf(0).reinterpret(), text.size, it.addressOf(0).reinterpret()) }
+        }
+        check(done == 1) { "句読点を付けられませんでした" }
+        return marks
     }
 
     override fun feedSpeakers(pcm: FloatArray) = kn_feed_speakers(engine, pcm.refTo(0), pcm.size)

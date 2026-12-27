@@ -11,6 +11,9 @@ interface SpeechEngine : AutoCloseable {
     /** 時刻は[pcm]の先頭からの標本数 */
     fun transcribe(pcm: FloatArray): List<Token>
 
+    /** 文字ごとに、後ろへ付く記号を返す。0はなし、1は「、」、2は「。」、3は「？」 */
+    fun punctuate(text: CharArray): ByteArray
+
     fun feedSpeakers(pcm: FloatArray)
 
     fun finishSpeakers()

@@ -4,8 +4,8 @@ const val WINDOW_SAMPLES = 512
 private const val LEAD_SAMPLES = 4800
 private const val TAIL_SAMPLES = 1600
 
-/** 録音の先頭からの標本数で表す区間。[end]は含まない */
-data class SampleRange(val start: Long, val end: Long)
+/** 録音の先頭からの標本数で表す区間。[end]は含まない。[continues]は、話の途中で切ったことを表す */
+data class SampleRange(val start: Long, val end: Long, val continues: Boolean = false)
 
 /**
  * 発話の区間を切り出す。無音で区切り、長く続く話は後ろの静かな所で切る。
@@ -42,7 +42,7 @@ class Chunker(config: ChunkConfig, origin: Long) {
     private fun emit(from: Long, to: Long, next: Long?): SampleRange {
         previousEnd = to
         start = next
-        return SampleRange(from, to)
+        return SampleRange(from, to, continues = next != null)
     }
 
     private fun remember(window: FloatArray) {

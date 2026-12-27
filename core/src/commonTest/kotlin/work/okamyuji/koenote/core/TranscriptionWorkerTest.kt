@@ -47,6 +47,9 @@ private class FakeEngine(private val chunkFrames: Int = 100) : SpeechEngine {
         }
     }
 
+    /** 「い」の後ろに句点を付ける */
+    override fun punctuate(text: CharArray) = ByteArray(text.size) { if (text[it] == 'い') 2 else 0 }
+
     override fun feedSpeakers(pcm: FloatArray) {
         fedSamples += pcm.size
         for (i in pcm.indices step 160) masks += if (pcm[i] == 0.25f) 1 else if (pcm[i] == 0.5f) 2 else 0
@@ -73,7 +76,7 @@ private class FakeEngine(private val chunkFrames: Int = 100) : SpeechEngine {
 class TranscriptionWorkerTest {
     private val fs = FakeFileSystem().apply { emulateUnix() }
     private val store = RecordingStore(fs, "/r".toPath())
-    private val config = ModelConfig("model", "transducer", emptyMap(), 80, 2, ChunkConfig(15.0, 0.4, 6.0, 0.4))
+    private var config = ModelConfig("model", "transducer", emptyMap(), 80, 2, ChunkConfig(15.0, 0.4, 6.0, 0.4))
     private val engines = mutableListOf<FakeEngine>()
     private var newEngine: () -> FakeEngine = { FakeEngine() }
     private val done = MutableStateFlow(false)
@@ -158,6 +161,21 @@ class TranscriptionWorkerTest {
         assertEquals(listOf(Speaker(1, "話者1"), Speaker(2, "話者2")), result.speakers)
         assertEquals(result.utterances[0].end, result.utterances[1].start)
         assertEquals(result.utterances.map { it.id }.toSet().size, 2)
+    }
+
+    @Test
+    fun `句読点を付ける設定なら文字起こしの結果に付ける`() = runTest {
+        val id = record(1 to 2.0)
+        config = config.copy(addPunctuation = true)
+        assertEquals("い。い。い。い。", finish(id).utterances.single().text)
+    }
+
+    @Test
+    fun `上限で切れた所には句読点を付けない`() = runTest {
+        config = config.copy(addPunctuation = true)
+        val whole = finish(record(1 to 20.0)).utterances.single()
+        val words = whole.text.count { it == 'い' }
+        assertEquals(words - 1, whole.text.count { it == '。' })
     }
 
     @Test
