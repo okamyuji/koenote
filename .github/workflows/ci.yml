@@ -17,6 +17,8 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      # 画面のテストの描画に使う
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1
       - run: ./gradlew :core:jvmTest :shared:jvmTest
   security:
     uses: okamyuji/reusable-workflows/.github/workflows/security-scan.yml@v1
