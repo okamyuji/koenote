@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -22,6 +23,7 @@ import work.okamyuji.koenote.core.WordStore
 import work.okamyuji.koenote.core.editText
 
 private const val PREVIEW_LENGTH = 60
+private const val MAX_HISTORY = 100
 
 sealed interface Screen {
     data object List : Screen
@@ -80,11 +82,15 @@ class AppModel(
     private val refreshing = Mutex()
     private val currentEdit = MutableStateFlow<ActiveEdit?>(null)
     private val committing = Mutex()
+    private val history = MutableStateFlow<List<Transcript>>(emptyList())
 
     val recordings: StateFlow<List<RecordingSummary>> = summaries.asStateFlow()
     val screen: StateFlow<Screen> = currentScreen.asStateFlow()
     val message: StateFlow<String?> = currentMessage.asStateFlow()
     val activeEdit: StateFlow<ActiveEdit?> = currentEdit.asStateFlow()
+
+    /** 元に戻せる編集の、直前の状態。録音の画面を離れるまで覚える */
+    val undoable: StateFlow<List<Transcript>> = history.asStateFlow()
 
     init {
         scope.launch {
@@ -101,6 +107,7 @@ class AppModel(
     private fun open(screen: Screen) {
         platform.player.stop()
         currentMessage.value = null
+        if (screen !is Screen.Detail) history.value = emptyList()
         currentScreen.value = screen
     }
 
@@ -141,7 +148,7 @@ class AppModel(
     fun edit(id: String, change: (Transcript) -> Transcript) {
         scope.launch {
             currentMessage.value = messageOf("保存できませんでした") {
-                controller.open(id).edit(change)
+                apply(id, change)
                 null
             }
         }
@@ -159,7 +166,7 @@ class AppModel(
         val active = currentEdit.value ?: return
         val text = active.field.text.toString()
         val cursor = active.field.selection.start
-        commitEdit { controller.open(active.recordingId).edit { change(it, active.utterance, text, cursor) } }
+        commitEdit { apply(active.recordingId) { change(it, active.utterance, text, cursor) } }
     }
 
     /** 保存できたときだけ[next]へ進む。保存できなければ、直した本文を入力欄に残す */
@@ -176,13 +183,26 @@ class AppModel(
         }
     }
 
+    /** 文字起こしの途中の状態には戻さない。あとから届いた発言が消えてしまうため */
+    private suspend fun apply(id: String, change: (Transcript) -> Transcript) {
+        var previous: Transcript? = null
+        controller.open(id).edit { before -> change(before).also { previous = before.takeIf { _ -> before.finished && it != before } } }
+        previous?.let { before -> history.update { (it + before).takeLast(MAX_HISTORY) } }
+    }
+
+    fun undo(id: String) = commitEdit {
+        val before = history.value.lastOrNull { it.id == id } ?: return@commitEdit
+        controller.open(id).edit { before }
+        history.update { it - before }
+    }
+
     /** 保存している間に打たれた文字も残す */
     private suspend fun save(active: ActiveEdit) {
         var saved = active.utterance
         while (saved.text != active.field.text.toString()) {
             val before = saved
             val text = active.field.text.toString()
-            controller.open(active.recordingId).edit { it.editText(before, text) }
+            apply(active.recordingId) { it.editText(before, text) }
             saved = before.copy(text = text)
         }
     }

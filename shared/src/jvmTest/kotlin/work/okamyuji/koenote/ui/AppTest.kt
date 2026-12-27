@@ -6,18 +6,24 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -124,9 +130,9 @@ class AppTest {
         onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty()
     }
 
-    private fun ComposeUiTest.click(text: String) {
+    private fun ComposeUiTest.click(text: String, substring: Boolean = false) {
         waitForText(text)
-        onAllNodesWithText(text).onFirst().performClick()
+        onAllNodesWithText(text, substring).onFirst().performClick()
     }
 
     private fun ComposeUiTest.openDetail(): String {
@@ -442,6 +448,123 @@ class AppTest {
         assertEquals(listOf(78_000L), player.played)
         click("再生を止める")
         waitUntilGone("再生を止める")
+    }
+
+    @Test
+    fun `まとめた話者も消した発言も1つずつ元に戻せる`() = runComposeUiTest {
+        val id = openEditor()
+        val original = store.load(id)
+        onAllNodesWithText("元に戻す").assertCountEquals(0)
+        click("話者1")
+        click("全部「話者2」にまとめる")
+        waitUntil(timeoutMillis = 5000) { store.load(id).speakers.size == 1 }
+        val merged = store.load(id)
+        click("いい天気だね")
+        waitFor(hasSetTextAction())
+        onNode(hasSetTextAction()).performTextClearance()
+        click("決定")
+        waitUntilSaved(id, "おはよう", "そうだね")
+        click("元に戻す")
+        waitUntil(timeoutMillis = 5000) { store.load(id) == merged }
+        click("元に戻す")
+        waitUntil(timeoutMillis = 5000) { store.load(id) == original }
+        waitUntilGone("元に戻す")
+    }
+
+    @Test
+    fun `入力の途中で元に戻すと直す前の本文になる`() = runComposeUiTest {
+        val id = openEditor()
+        val original = store.load(id)
+        click("おはよう")
+        type("こんにちは")
+        click("決定")
+        waitUntilSaved(id, "こんにちは", "いい天気だね", "そうだね")
+        click("いい天気だね")
+        type("雨だね")
+        click("元に戻す")
+        waitUntilSaved(id, "こんにちは", "いい天気だね", "そうだね")
+        click("元に戻す")
+        waitUntil(timeoutMillis = 5000) { store.load(id) == original }
+    }
+
+    @Test
+    fun `文字起こしの途中の編集は元に戻す対象にしない`() = runComposeUiTest {
+        val id = saved()
+        store.save(store.load(id).copy(finished = false))
+        val model = model()
+        open(model)
+        click("おはよう いい天気だね そうだね")
+        click("話者1")
+        click("全部「話者2」にまとめる")
+        waitUntil(timeoutMillis = 5000) { store.load(id).speakers.size == 1 }
+        waitForIdle()
+        onAllNodesWithText("元に戻す").assertCountEquals(0)
+    }
+
+    private fun longTalk(): String = store.create(1000, "m").copy(
+        finished = true,
+        speakers = listOf(Speaker(1, "話者1")),
+        utterances = List(60) { Utterance(it + 1, it * 10L * SAMPLE_RATE, (it + 1) * 10L * SAMPLE_RATE, 1, "発言その$it。") },
+    ).also(store::save).id
+
+    private fun ComposeUiTest.waitForPlaying(text: String) = waitUntil(timeoutMillis = 5000) {
+        onAllNodes(isSelected() and hasAnyDescendant(hasText(text))).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test
+    fun `再生に合わせて読む画面と編集の画面を送る`() = runComposeUiTest {
+        longTalk()
+        open(model())
+        click("発言その0。", substring = true)
+        waitForText("全文を編集")
+        click("発言その0。")
+        waitForPlaying("発言その0。")
+        player.position.value = 305_000
+        waitForPlaying("発言その30。")
+        onNodeWithText("発言その30。").assertIsDisplayed()
+        click("全文を編集")
+        waitForText("完了")
+        click("5分0秒")
+        waitForPlaying("発言その30。")
+        player.position.value = 455_000
+        waitForPlaying("発言その45。")
+        onNodeWithText("発言その45。").assertIsDisplayed()
+    }
+
+    @Test
+    fun `手で動かしたら次に再生するまで追いかけない`() = runComposeUiTest {
+        longTalk()
+        open(model())
+        click("発言その0。", substring = true)
+        waitForText("全文を編集")
+        click("発言その0。")
+        onNode(hasScrollToIndexAction()).performTouchInput { swipeUp() }
+        waitForIdle()
+        player.position.value = 555_000
+        waitForIdle()
+        onAllNodesWithText("発言その55。").assertCountEquals(0)
+        onNode(hasScrollToIndexAction()).performScrollToIndex(20)
+        click("発言その20。")
+        waitForPlaying("発言その20。")
+        player.position.value = 405_000
+        waitForPlaying("発言その40。")
+    }
+
+    @Test
+    fun `直している間は入力欄を画面の外へ動かさない`() = runComposeUiTest {
+        longTalk()
+        open(model())
+        click("発言その0。", substring = true)
+        click("全文を編集")
+        click("発言その1。")
+        waitFor(hasSetTextAction())
+        click("0秒")
+        waitForPlaying("発言その0。")
+        player.position.value = 405_000
+        waitForIdle()
+        onNode(hasSetTextAction()).assertIsDisplayed()
+        click("決定")
+        waitForPlaying("発言その40。")
     }
 
     @Test

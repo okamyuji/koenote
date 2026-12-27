@@ -12,7 +12,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import work.okamyuji.koenote.AppModel
+import work.okamyuji.koenote.Player
 import work.okamyuji.koenote.Screen
 import work.okamyuji.koenote.core.RecordingState
 import work.okamyuji.koenote.core.RecordingStatus
@@ -54,10 +56,16 @@ private sealed interface Dialog {
 fun DetailScreen(model: AppModel, id: String, editing: Boolean, state: RecordingState) {
     val active by model.activeEdit.collectAsState()
     val transcript by remember(id) { model.controller.open(id).transcript }.collectAsState()
-    val position by model.platform.player.position.collectAsState()
+    val list = rememberLazyListState()
+    val playing = followPlayback(model.platform.player.position, transcript, list, held = active != null)
     val message by model.message.collectAsState()
+    val undoable by model.undoable.collectAsState()
     var dialog by remember { mutableStateOf<Dialog?>(null) }
     val back = { model.show(if (editing) Screen.Detail(id) else Screen.List) }
+    val play = { utterance: Utterance ->
+        playing.follow()
+        model.play(id, utterance.start)
+    }
     BackHandler(back)
     Column(Modifier.fillMaxSize()) {
         TopBar(model.platform.formatDate(transcript.createdAt), back) {
@@ -70,34 +78,39 @@ fun DetailScreen(model: AppModel, id: String, editing: Boolean, state: Recording
         SpeakerChips(transcript.speakers.map { it.name }) { name ->
             dialog = Dialog.Rename(transcript.speakers.first { it.name == name })
         }
+        if (undoable.any { it.id == id }) TextButton(onClick = { model.undo(id) }) { Text("元に戻す") }
         LazyColumn(
             Modifier.weight(1f),
+            state = list,
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(vertical = 8.dp),
         ) {
             if (editing) {
-                items(transcript.utterances, key = { it.id }) { utterance ->
+                itemsIndexed(transcript.utterances, key = { _, it -> it.id }) { index, utterance ->
                     EditableUtterance(
                         model,
                         transcript,
                         utterance,
+                        Modifier.playing(playing.index == index),
                         active?.takeIf { it.recordingId == id && it.utterance.id == utterance.id },
+                        onPlay = { play(utterance) },
                         onSpeaker = { dialog = Dialog.EditSpeaker(utterance) },
                     )
                 }
-            } else items(transcript.utterances, key = { it.id }) { utterance ->
+            } else itemsIndexed(transcript.utterances, key = { _, it -> it.id }) { index, utterance ->
                 UtteranceItem(
                     transcript,
                     utterance,
+                    Modifier.playing(playing.index == index),
                     UtteranceActions(
-                        play = { model.play(id, utterance.start) },
+                        play = { play(utterance) },
                         editText = { model.startEdit(id, utterance.id, utterance.text.length) },
                         editSpeaker = { dialog = Dialog.EditSpeaker(utterance) },
                     ),
                 )
             }
         }
-        position?.let { PlaybackBar(it, model.platform.player::stop) }
+        PlaybackBar(model.platform.player)
     }
     val close = { dialog = null }
     when (val current = dialog) {
@@ -114,14 +127,16 @@ fun DetailScreen(model: AppModel, id: String, editing: Boolean, state: Recording
 }
 
 @Composable
-private fun PlaybackBar(positionMs: Long, onStop: () -> Unit) {
+private fun PlaybackBar(player: Player) {
+    val position by player.position.collectAsState()
+    val positionMs = position ?: return
     Row(
         Modifier.fillMaxWidth().padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
     ) {
         Text(formatDuration(positionMs / 1000))
-        Button(onClick = onStop) { Text("再生を止める") }
+        Button(onClick = player::stop) { Text("再生を止める") }
     }
 }
 
@@ -129,9 +144,9 @@ class UtteranceActions(val play: () -> Unit, val editText: () -> Unit, val editS
 
 /** [actions]がなければ、見るだけの表示になる */
 @Composable
-fun UtteranceItem(transcript: Transcript, utterance: Utterance, actions: UtteranceActions? = null) {
+fun UtteranceItem(transcript: Transcript, utterance: Utterance, modifier: Modifier = Modifier, actions: UtteranceActions? = null) {
     Surface(shape = RoundedCornerShape(16.dp), shadowElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+        Column(modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SpeakerName(transcript, utterance, actions?.editSpeaker)
                 Text(

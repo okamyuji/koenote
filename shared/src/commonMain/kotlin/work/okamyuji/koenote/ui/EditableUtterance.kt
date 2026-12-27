@@ -45,13 +45,21 @@ import work.okamyuji.koenote.core.splitUtterance
 
 /** 押した発言だけを入力欄に変える。ほかは読むだけの文章なので、長い会話でも軽い */
 @Composable
-fun EditableUtterance(model: AppModel, transcript: Transcript, utterance: Utterance, active: ActiveEdit?, onSpeaker: () -> Unit) {
-    Column(Modifier.fillMaxWidth()) {
+fun EditableUtterance(
+    model: AppModel,
+    transcript: Transcript,
+    utterance: Utterance,
+    modifier: Modifier,
+    active: ActiveEdit?,
+    onPlay: () -> Unit,
+    onSpeaker: () -> Unit,
+) {
+    Column(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SpeakerName(transcript, utterance, onSpeaker)
             Text(
                 formatDuration(secondsOf(utterance.start)),
-                Modifier.clickable(onClickLabel = "ここから再生") { model.play(transcript.id, utterance.start) }
+                Modifier.clickable(onClickLabel = "ここから再生", onClick = onPlay)
                     .heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 14.dp),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

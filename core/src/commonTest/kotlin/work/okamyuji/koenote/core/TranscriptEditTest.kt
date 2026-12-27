@@ -70,6 +70,14 @@ class TranscriptEditTest {
     }
 
     @Test
+    fun `再生位置にある発言が分かる`() {
+        val said = transcript.copy(utterances = transcript.utterances.map { it.copy(start = it.start * 16 + 5) })
+        assertEquals(listOf(-1, 0, 0, 1, 2, 2), listOf(-1L, 0L, 999L, 1000L, 2000L, 99_000L).map(said::utteranceAt))
+        val exact = transcript.copy(utterances = transcript.utterances.map { it.copy(start = it.start * 16) })
+        assertEquals(listOf(0, 1), listOf(999L, 1000L).map(exact::utteranceAt))
+    }
+
+    @Test
     fun `空白だけの名前にはしない`() {
         assertSame(transcript, transcript.renameSpeaker(1, " 　\n"))
     }

@@ -40,3 +40,9 @@ data class Transcript(
     val gaps: List<Gap> = emptyList(),
     val slots: Map<Int, Int> = emptyMap(),
 )
+
+/**
+ * 再生位置（ミリ秒）で話している発言の番目。始まる前なら-1。
+ * 発言の頭から再生した直後に1つ前を指さないよう、ミリ秒の端数は切り上げる。
+ */
+fun Transcript.utteranceAt(positionMs: Long): Int = utterances.indexOfLast { it.start < (positionMs + 1) * SAMPLE_RATE / 1000 }
