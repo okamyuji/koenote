@@ -107,7 +107,7 @@ open Koenote.xcodeproj
 
 ```bash
 ./gradlew :androidApp:installDebug -Pkoenote.model=フォルダー名
-KOENOTE_MODEL=フォルダー名 xcodebuild -project iosApp/Koenote.xcodeproj -scheme Koenote build
+xcodebuild -project iosApp/Koenote.xcodeproj -scheme Koenote build KOENOTE_MODEL=フォルダー名
 ```
 
 設定に誤りがあると、アプリが理由を表示します。その間も録音はできます。
@@ -126,10 +126,10 @@ scripts/test-native.sh
 python3 scripts/surviving-mutants.py core/build/reports/pitest/mutations.xml core/src/commonMain/kotlin
 ```
 
-Androidの端末では、録音中の回転や連打も試します。端末のロックを解除してから実行してください。
+Androidの端末では、録音中の回転や連打も試します。端末のロックを解除してから実行してください。普段使うアプリとは別のアプリとして入るので、録音には触れません。
 
 ```bash
-./gradlew :androidApp:connectedDebugAndroidTest
+./gradlew :androidApp:connectedDeviceTestAndroidTest
 ```
 
 ## ライセンス

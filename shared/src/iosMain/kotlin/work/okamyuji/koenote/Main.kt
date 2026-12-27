@@ -124,7 +124,9 @@ private fun recordingsDirectory(): Path {
     val support = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true).first()
     val root = "$support".toPath() / "recordings"
     fs.createDirectories(root)
-    NSURL.fileURLWithPath("$root").setResourceValue(true, NSURLIsExcludedFromBackupKey, null)
+    check(NSURL.fileURLWithPath("$root").setResourceValue(true, NSURLIsExcludedFromBackupKey, null)) {
+        "録音をバックアップから外せません"
+    }
     return root
 }
 

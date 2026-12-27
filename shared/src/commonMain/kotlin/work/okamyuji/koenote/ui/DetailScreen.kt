@@ -52,6 +52,7 @@ private sealed interface Dialog {
 fun DetailScreen(model: AppModel, id: String, state: RecordingState) {
     val transcript by remember(id) { model.controller.open(id).transcript }.collectAsState()
     val position by model.platform.player.position.collectAsState()
+    val message by model.message.collectAsState()
     var dialog by remember { mutableStateOf<Dialog?>(null) }
     val back = { model.show(Screen.List) }
     BackHandler(back)
@@ -60,7 +61,7 @@ fun DetailScreen(model: AppModel, id: String, state: RecordingState) {
             TextButton(onClick = { dialog = Dialog.Delete }) { Text("削除") }
         }
         if (state.status == RecordingStatus.Transcribing) StatusBadge(state, Modifier.padding(vertical = 8.dp))
-        ErrorBanner(state.error)
+        ErrorBanner(message ?: state.error)
         LazyColumn(
             Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -198,4 +198,48 @@ class StorageTest {
         assertEquals(listOf(kept.id), store.list().map { it.id })
         assertEquals(false, fs.exists(store.audio(deleted.id).parent!!))
     }
+
+    @Test
+    fun `知らない項目があっても直した本文を読める`() {
+        val saved = store.create(1000, "m").copy(utterances = listOf(Utterance(1, 0, 10, 1, "直した", textEdited = true)))
+        store.save(saved)
+        val file = root / saved.id / "transcript.json"
+        val json = fs.read(file) { readUtf8() }
+        fs.write(file) { writeUtf8(json.replaceFirst("{", "{\"added\":1,")) }
+        assertEquals(saved, store.load(saved.id))
+    }
+
+    @Test
+    fun `一覧の途中で消えた録音は飛ばす`() {
+        val kept = store.create(1000, "m")
+        val gone = store.create(2000, "m")
+        val vanishing = object : ForwardingFileSystem(fs) {
+            override fun listOrNull(dir: Path) = super.listOrNull(dir).also { fs.deleteRecursively(root / gone.id) }
+        }
+        assertEquals(listOf(kept), RecordingStore(vanishing, root).list())
+    }
+
+    @Test
+    fun `一覧は単語を持たず変わった録音だけを読み直す`() {
+        val utterance = Utterance(1, 0, 10, 1, "あ", listOf(Token("あ", 0)))
+        val first = store.create(1000, "m").copy(utterances = listOf(utterance)).also(store::save)
+        val second = store.create(2000, "m")
+        val reads = mutableListOf<String>()
+        val counting = RecordingStore(
+            object : ForwardingFileSystem(fs) {
+                override fun source(file: Path): Source = super.source(file).also { reads += file.parent!!.name }
+            },
+            root,
+        )
+        val light = first.copy(utterances = listOf(utterance.copy(tokens = emptyList())))
+        assertEquals(listOf(second, light), counting.list())
+        assertEquals(listOf(second, light), counting.list())
+        assertEquals(listOf("2000", "1000"), reads.sortedDescending())
+        store.save(second.copy(samples = 12_345))
+        assertEquals(listOf(second.copy(samples = 12_345), light), counting.list())
+        assertEquals(listOf("2000", "2000", "1000"), reads.sortedDescending())
+        store.delete(second.id)
+        assertEquals(listOf(light), counting.list())
+        assertEquals(first, store.load(first.id))
+    }
 }

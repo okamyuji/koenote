@@ -31,6 +31,7 @@ import platform.Foundation.NSNotification
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSNumber
 import platform.Foundation.NSOperationQueue
+import platform.Foundation.NSRecursiveLock
 import platform.UIKit.UIApplicationDidBecomeActiveNotification
 import platform.darwin.NSObjectProtocol
 import work.okamyuji.koenote.core.Microphone
@@ -46,7 +47,10 @@ class IosMicrophone : Microphone {
     private var listener: Microphone.Listener? = null
     private var interrupted = false
 
-    override fun start(listener: Microphone.Listener) {
+    /** 止める処理は背面、OSからの知らせはメインで動く。重なると、止めたマイクを開き直してしまう */
+    private val lock = NSRecursiveLock()
+
+    override fun start(listener: Microphone.Listener) = locked {
         this.listener = listener
         interrupted = false
         observe(AVAudioSessionInterruptionNotification) { notification ->
@@ -60,17 +64,27 @@ class IosMicrophone : Microphone {
         open()
     }
 
-    override fun stop() {
+    override fun stop() = locked {
         observers.forEach(NSNotificationCenter.defaultCenter::removeObserver)
         observers.clear()
         close()
         listener = null
         session.setActive(false, null)
+        Unit
+    }
+
+    private fun locked(action: () -> Unit) {
+        lock.lock()
+        try {
+            action()
+        } finally {
+            lock.unlock()
+        }
     }
 
     private fun observe(name: String?, handle: (NSNotification) -> Unit) {
         observers += NSNotificationCenter.defaultCenter.addObserverForName(name, null, NSOperationQueue.mainQueue) {
-            if (it != null) handle(it)
+            locked { if (it != null && listener != null) handle(it) }
         }
     }
 

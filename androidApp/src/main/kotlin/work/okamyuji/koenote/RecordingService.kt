@@ -29,6 +29,7 @@ class RecordingService : Service() {
     private val controller get() = (application as KoenoteApplication).model.controller
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
     private lateinit var wakeLock: PowerManager.WakeLock
+    private var lastStartId = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -44,7 +45,7 @@ class RecordingService : Service() {
         scope.launch {
             var shown: RecordingStatus? = null
             controller.state.collect { state ->
-                if (state.status == RecordingStatus.Stopped) stopSelf()
+                stopIfIdle(state)
                 // 経過時間は通知側の時計が進めるので、状態が変わったときだけ作り直す
                 if (state.status != shown) notifications.notify(NOTIFICATION_ID, notification(state))
                 shown = state.status
@@ -53,8 +54,15 @@ class RecordingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         if (intent?.action == ACTION_STOP) controller.stop()
+        stopIfIdle(controller.state.value)
         return START_NOT_STICKY
+    }
+
+    /** 番号を渡すと、次の録音の開始がすでに届いているときは止まらない */
+    private fun stopIfIdle(state: RecordingState) {
+        if (state.status == RecordingStatus.Stopped) stopSelf(lastStartId)
     }
 
     override fun onDestroy() {

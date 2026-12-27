@@ -8,6 +8,7 @@ native/deps/
 models/**/*.onnx
 models/**/tokens.txt
 build/
+.cxx/
 .gradle/
 .kotlin/
 iosApp/*.xcodeproj

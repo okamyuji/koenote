@@ -199,13 +199,16 @@ class RecordingController(
     private suspend fun transcribePending() {
         val failed = mutableSetOf<String>()
         while (true) {
-            val next = store.list().lastOrNull { !it.finished && it.id !in failed && store.hasAudio(it.id) } ?: return
-            if (!transcribe(next.id)) failed += next.id
+            val pending = store.list().filter { !it.finished && it.id !in failed && store.hasAudio(it.id) }.map { it.id }
+            // 残りがある間に一度でもnullにすると、Androidのサービスが止まる
+            val next = pending.find { it == live?.id } ?: pending.lastOrNull()
+            current.update { it.copy(transcribing = next) }
+            if (next == null) return
+            if (!transcribe(next)) failed += next
         }
     }
 
     private suspend fun transcribe(id: String): Boolean {
-        current.update { it.copy(transcribing = id) }
         val recording = live?.takeIf { it.id == id }?.recording ?: MutableStateFlow(false)
         return try {
             if (!recording.value) store.repairAudio(id)
@@ -216,8 +219,6 @@ class RecordingController(
         } catch (e: Exception) {
             current.update { it.copy(error = "文字起こしができませんでした: ${e.message}") }
             false
-        } finally {
-            current.update { it.copy(transcribing = null) }
         }
     }
 }

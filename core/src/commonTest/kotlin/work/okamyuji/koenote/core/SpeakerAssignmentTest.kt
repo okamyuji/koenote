@@ -68,4 +68,48 @@ class SpeakerAssignmentTest {
         val assigned = transcript(utterance(1, 0, 32_000, Token("あ", 0))).assign()
         assertSame(assigned, assigned.assign(complete = true))
     }
+
+    private val opened = utterance(1, 0, 32_000, Token("あ", 100), Token("い", 9000), Token("う", 18_000), Token("え", 30_000))
+    private val next = utterance(2, 32_000, 40_000, Token("お", 33_000))
+
+    @Test
+    fun `編集中に分かれた発言へ保存しても本文が重ならない`() {
+        val split = transcript(opened, next).assign()
+        assertEquals(listOf("あい", "うえ", "お"), split.utterances.map { it.text })
+        val saved = split.editText(opened, "あいうえ。")
+        assertEquals(listOf("あいうえ。", "お"), saved.utterances.map { it.text })
+        assertEquals(listOf(0L to 32_000L, 32_000L to 40_000L), saved.utterances.map { it.start to it.end })
+        assertEquals(1, saved.utterances.first().speakerId)
+        assertEquals(saved, saved.assign())
+    }
+
+    @Test
+    fun `編集中に分かれた発言を直さずに保存しても分かれたまま残る`() {
+        val split = transcript(opened, next).assign()
+        assertSame(split, split.editText(opened, "あいうえ"))
+    }
+
+    @Test
+    fun `編集中に分かれた発言は利用者が選んだ位置で分け直す`() {
+        val split = transcript(opened, next).assign()
+        val saved = split.splitUtterance(opened, "あいうえ", 1)
+        assertEquals(listOf("あ", "いうえ", "お"), saved.utterances.map { it.text })
+        assertEquals(listOf(0L, 9000L, 32_000L), saved.utterances.map { it.start })
+    }
+
+    @Test
+    fun `分ける位置が端なら本文だけを保存する`() {
+        val split = transcript(opened, next).assign()
+        assertSame(split, split.splitUtterance(opened, "あいうえ", 0))
+        assertSame(split, split.splitUtterance(opened, "あいうえ", 4))
+        assertEquals(listOf("か", "お"), split.splitUtterance(opened, "か", 1).utterances.map { it.text })
+    }
+
+    @Test
+    fun `編集中に分かれていない発言はそのまま直す`() {
+        val saved = transcript(opened, next).editText(opened, "か")
+        assertEquals(listOf("か", "お"), saved.utterances.map { it.text })
+        val missing = transcript(next)
+        assertSame(missing, missing.editText(opened, "か"))
+    }
 }

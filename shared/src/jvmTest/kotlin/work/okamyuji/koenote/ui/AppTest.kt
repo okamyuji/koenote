@@ -318,4 +318,42 @@ class AppTest {
         waitForText("model.jsonの誤り")
         waitFor(hasContentDescription("録音中 0秒"))
     }
+
+    @Test
+    fun `編集中に話者が決まって発言が分かれても直した本文が重ならない`() = runComposeUiTest {
+        val whole = Utterance(1, 0, 32_000, null, "おはようやあ")
+        val id = store.create(1000, "m").copy(finished = true, utterances = listOf(whole)).also(store::save).id
+        val model = model()
+        open(model)
+        click("おはようやあ")
+        click("編集")
+        waitForText("発言を編集")
+        model.edit(id) {
+            it.copy(
+                speakers = listOf(Speaker(1, "話者1"), Speaker(2, "話者2")),
+                utterances = listOf(
+                    whole.copy(end = 16_000, speakerId = 1, text = "おはよう"),
+                    whole.copy(id = 2, start = 16_000, speakerId = 2, text = "やあ"),
+                ),
+            )
+        }
+        waitUntil(timeoutMillis = 5000) { texts(id).size == 2 }
+        onNode(hasSetTextAction()).performTextClearance()
+        onNode(hasSetTextAction()).performTextInput("おはよう、やあ")
+        click("保存")
+        waitUntil(timeoutMillis = 5000) { texts(id) != listOf("おはよう", "やあ") }
+        assertEquals(listOf("おはよう、やあ"), texts(id))
+    }
+
+    @Test
+    fun `編集を保存できなければ理由を出す`() = runComposeUiTest {
+        val id = saved()
+        val model = model()
+        open(model)
+        click("おはよう いい天気だね そうだね")
+        waitForText("話者2")
+        fs.createDirectory("/r".toPath() / id / "transcript.json.tmp")
+        model.edit(id) { it.copy(utterances = emptyList()) }
+        waitForText("保存できませんでした")
+    }
 }

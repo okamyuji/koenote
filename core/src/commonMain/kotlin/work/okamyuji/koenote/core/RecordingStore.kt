@@ -1,10 +1,14 @@
 package work.okamyuji.koenote.core
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import okio.FileMetadata
 import okio.FileSystem
 import okio.IOException
 import okio.Path
+
+private val json = Json { ignoreUnknownKeys = true }
 
 /** 録音ごとに1つのフォルダーを作り、音声と文字起こしを置く。フォルダー名は作った時刻（ミリ秒）で始まる */
 class RecordingStore(private val fs: FileSystem, private val root: Path) {
@@ -16,11 +20,23 @@ class RecordingStore(private val fs: FileSystem, private val root: Path) {
         return Transcript(id, createdAt = now, modelId = modelId).also(::save)
     }
 
-    /** 一時的に読めない録音は、その回だけ一覧から外す */
-    fun list(): List<Transcript> = fs.listOrNull(root).orEmpty()
-        .filter { createdAt(it.name) != null && fs.metadata(it).isDirectory }
-        .mapNotNull { loadOrNull(it.name) }
-        .sortedByDescending { it.createdAt }
+    private class Listed(val file: FileMetadata?, val transcript: Transcript)
+
+    private val listed = MutableStateFlow(emptyMap<String, Listed>())
+
+    /**
+     * 録音が増えてもメモリに収まるよう、単語を抜いて返す。編集には[load]を使う。
+     * 一時的に読めない録音は、その回だけ一覧から外す
+     */
+    fun list(): List<Transcript> {
+        val previous = listed.value
+        val current = fs.listOrNull(root).orEmpty()
+            .filter { createdAt(it.name) != null && fs.metadataOrNull(it)?.isDirectory == true }
+            .mapNotNull { path -> listedOrNull(path.name, previous[path.name])?.let { path.name to it } }
+            .toMap()
+        listed.value = current
+        return current.values.map { it.transcript }.sortedByDescending { it.createdAt }
+    }
 
     /** 文字起こしが壊れているか、なければ、音声から作り直せるように未処理の録音として返す */
     fun load(id: String): Transcript = decode(id) ?: run {
@@ -32,7 +48,7 @@ class RecordingStore(private val fs: FileSystem, private val root: Path) {
     fun save(transcript: Transcript) {
         val target = transcript(transcript.id)
         val temporary = root / transcript.id / "transcript.json.tmp"
-        fs.write(temporary) { writeUtf8(Json.encodeToString(transcript)) }
+        fs.write(temporary) { writeUtf8(json.encodeToString(transcript)) }
         fs.atomicMove(temporary, target)
     }
 
@@ -48,17 +64,26 @@ class RecordingStore(private val fs: FileSystem, private val root: Path) {
 
     fun audio(id: String): Path = root / id / "audio.wav"
 
-    private fun loadOrNull(id: String): Transcript? = try {
-        load(id)
+    private fun listedOrNull(id: String, previous: Listed?): Listed? = try {
+        val file = fs.metadataOrNull(transcript(id))
+        if (previous != null && file != null && previous.file.sameAs(file)) {
+            previous
+        } else {
+            val loaded = load(id)
+            Listed(file, loaded.copy(utterances = loaded.utterances.map { it.copy(tokens = emptyList()) }))
+        }
     } catch (_: IOException) {
         null
     }
 
+    private fun FileMetadata?.sameAs(other: FileMetadata) =
+        this?.size == other.size && this?.lastModifiedAtMillis == other.lastModifiedAtMillis
+
     private fun decode(id: String): Transcript? {
         if (!fs.exists(transcript(id))) return null
-        val json = fs.read(transcript(id)) { readUtf8() }
+        val text = fs.read(transcript(id)) { readUtf8() }
         return try {
-            Json.decodeFromString<Transcript>(json)
+            json.decodeFromString<Transcript>(text)
         } catch (_: SerializationException) {
             null
         }

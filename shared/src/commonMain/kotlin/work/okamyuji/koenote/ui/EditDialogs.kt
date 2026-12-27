@@ -55,11 +55,11 @@ fun EditTextDialog(utterance: Utterance, onEdit: Edit, onClose: () -> Unit) {
                 OutlinedTextField(value, { value = it })
                 ChoiceRow("カーソルの位置で分ける") {
                     val at = value.selection.start
-                    apply { it.editText(utterance.id, value.text).splitUtterance(utterance.id, at) }
+                    apply { it.splitUtterance(utterance, value.text, at) }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { apply { it.editText(utterance.id, value.text) } }) { Text("保存") } },
+        confirmButton = { TextButton(onClick = { apply { it.editText(utterance, value.text) } }) { Text("保存") } },
         dismissButton = { TextButton(onClick = onClose) { Text("やめる") } },
     )
 }

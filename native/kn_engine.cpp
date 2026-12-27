@@ -157,7 +157,8 @@ int32_t kn_transcribe(kn_engine *engine, const float *pcm, int32_t n, kn_text *o
   }
   auto result = engine->text.get();
   if (!result) return 0;
-  if (result->timestamps && result->tokens_arr) *out = {result->count, result->tokens_arr, result->timestamps};
+  if (!result->timestamps || !result->tokens_arr) return !result->text || !*result->text;
+  *out = {result->count, result->tokens_arr, result->timestamps};
   return 1;
 }
 

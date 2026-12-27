@@ -25,6 +25,15 @@ android {
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_shared" } }
         testInstrumentationRunner = "work.okamyuji.koenote.TestRunner"
     }
+    // 端末テストは録音をすべて消すので、普段使うアプリと保存場所を分ける
+    testBuildType = "deviceTest"
+    buildTypes {
+        create("deviceTest") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".devicetest"
+            matchingFallbacks += "debug"
+        }
+    }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
     buildFeatures { compose = true }
     // 起動のたびに数百MBを展開しないよう、モデルは圧縮せずに入れる

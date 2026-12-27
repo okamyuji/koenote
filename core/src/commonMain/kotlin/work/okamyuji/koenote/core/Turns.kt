@@ -54,7 +54,7 @@ private fun absorbShortTurns(runs: List<Turn>): List<Turn> = runs.fold(mutableLi
 private fun moveClosingMarks(turns: List<Turn>): List<Turn> = turns.fold(mutableListOf()) { result, turn ->
     val marks = if (result.isEmpty()) emptyList() else turn.tokens.takeWhile { it.text.all(CLOSING_MARKS::contains) }
     marks.forEach(result::append)
-    result += turn.copy(tokens = turn.tokens.drop(marks.size))
+    if (marks.size < turn.tokens.size) result += turn.copy(tokens = turn.tokens.drop(marks.size))
     result
 }
 

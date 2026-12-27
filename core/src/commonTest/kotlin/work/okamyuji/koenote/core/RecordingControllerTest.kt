@@ -1,5 +1,8 @@
 package work.okamyuji.koenote.core
 
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -358,5 +361,49 @@ class RecordingControllerTest {
         assertTrue(controller.state.value.error.orEmpty().contains("保存先がない"))
         assertEquals(RecordingStatus.Stopped, controller.state.value.status)
         assertTrue(store.list().single().finished)
+    }
+
+    @Test
+    fun `残りが続く間は止まった状態を挟まない`() = runTest {
+        repeat(3) { index ->
+            val id = store.create(1000L + index, "m").id
+            WavWriter(fs, store.audio(id)).use { it.append(ShortArray(SAMPLE_RATE) { 8192 }, SAMPLE_RATE) }
+        }
+        val controller = controller()
+        val seen = mutableListOf<RecordingStatus>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { controller.state.collect { seen += it.status } }
+        controller.resumePending()
+        advance(5000)
+        assertTrue(store.list().all { it.finished })
+        assertEquals(
+            listOf(RecordingStatus.Stopped, RecordingStatus.Transcribing, RecordingStatus.Stopped),
+            seen.fold(emptyList<RecordingStatus>()) { all, one -> if (all.lastOrNull() == one) all else all + one },
+        )
+    }
+
+    @Test
+    fun `残りが複数あっても録音中のものを先に文字にする`() = runTest {
+        val old = listOf(500L, 600L).map { time ->
+            store.create(time, "m").id.also { id ->
+                WavWriter(fs, store.audio(id)).use { it.append(ShortArray(SAMPLE_RATE) { 8192 }, SAMPLE_RATE) }
+            }
+        }
+        val controller = RecordingController(store, microphone, backgroundScope, { clock }, { readFree() }) {
+            TranscriptionWorker(store, it) {
+                delay(1000)
+                SpeechModel(config) { newEngine() }
+            }
+        }
+        controller.resumePending()
+        advance(500)
+        assertEquals(old.first(), controller.state.value.transcribing)
+        controller.start()
+        advance(100)
+        microphone.speak(1.0)
+        advance(1000)
+        assertEquals("1000", controller.state.value.transcribing)
+        controller.stop()
+        advance(5000)
+        assertTrue(old.all { store.load(it).finished })
     }
 }

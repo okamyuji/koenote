@@ -40,6 +40,16 @@ class AndroidMicrophone : Microphone {
             AudioFormat.ENCODING_PCM_16BIT,
             BUFFER_BYTES,
         )
+        try {
+            begin(record, listener)
+        } catch (e: IllegalStateException) {
+            record.release()
+            throw e
+        }
+        return record
+    }
+
+    private fun begin(record: AudioRecord, listener: Microphone.Listener) {
         check(record.state == AudioRecord.STATE_INITIALIZED) { "マイクを使えません" }
         silenced = false
         record.registerAudioRecordingCallback(Runnable::run, object : AudioManager.AudioRecordingCallback() {
@@ -51,7 +61,6 @@ class AndroidMicrophone : Microphone {
         })
         record.startRecording()
         check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "ほかのアプリがマイクを使っています" }
-        return record
     }
 
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)

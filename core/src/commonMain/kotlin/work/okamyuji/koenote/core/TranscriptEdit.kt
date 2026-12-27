@@ -55,6 +55,24 @@ fun Transcript.editText(utteranceId: Int, text: String): Transcript = updateUtte
     if (it.text == text) it else it.copy(text = text, tokens = emptyList(), textEdited = true)
 }
 
+/** 編集を始めたときの発言[opened]の本文を直す。編集中に話者で分かれていれば、1つに戻してから直す */
+fun Transcript.editText(opened: Utterance, text: String): Transcript =
+    if (text == opened.text) this else rejoin(opened).editText(opened.id, text)
+
+/** 本文を[text]に直し、[at]文字目の前で2つに分ける。端では分けない */
+fun Transcript.splitUtterance(opened: Utterance, text: String, at: Int): Transcript =
+    if (at !in 1 until text.length) editText(opened, text)
+    else rejoin(opened).editText(opened.id, text).splitUtterance(opened.id, at)
+
+private fun Transcript.rejoin(opened: Utterance): Transcript {
+    val index = utterances.indexOfFirst { it.id == opened.id }
+    val current = utterances.getOrNull(index) ?: return this
+    if (current.text == opened.text) return this
+    val whole = opened.copy(speakerId = current.speakerId, speakerEdited = current.speakerEdited)
+    val rest = utterances.drop(index + 1).dropWhile { it.start < opened.end }
+    return copy(utterances = utterances.take(index) + whole + rest)
+}
+
 internal fun defaultSpeaker(id: Int) = Speaker(id, "話者$id")
 
 internal fun Transcript.nextUtteranceId(): Int = (utterances.map { it.id } + 0).max() + 1

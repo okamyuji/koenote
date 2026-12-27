@@ -106,4 +106,10 @@ class TurnsTest {
     fun `空になった単語は捨てる`() {
         assertEquals(listOf(Token("あ", 5)), decodeTokens(listOf(Token("▁", 0), Token("あ", 5), Token("", 6))))
     }
+
+    @Test
+    fun `記号だけの区間は前の発言に含めて空の区間を残さない`() {
+        val tokens = listOf(token("あ", 0.0), token("い", 1.0), token("…", 3.0), token("…", 3.75))
+        assertEquals(listOf(0 to "あい……"), buildTurns(tokens, timeline(0 to 2.5, 1 to 2.5)).summary())
+    }
 }

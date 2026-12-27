@@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okio.IOException
 import work.okamyuji.koenote.core.AppLock
 import work.okamyuji.koenote.core.RecordingController
 import work.okamyuji.koenote.core.RecordingStore
@@ -56,6 +59,7 @@ class AppModel(
     private val summaries = MutableStateFlow<List<RecordingSummary>>(emptyList())
     private val currentScreen = MutableStateFlow<Screen>(Screen.List)
     private val currentMessage = MutableStateFlow<String?>(null)
+    private val refreshing = Mutex()
 
     val recordings: StateFlow<List<RecordingSummary>> = summaries.asStateFlow()
     val screen: StateFlow<Screen> = currentScreen.asStateFlow()
@@ -69,9 +73,14 @@ class AppModel(
     }
 
     fun show(screen: Screen) {
-        platform.player.stop()
-        currentScreen.value = screen
+        open(screen)
         scope.launch { refresh() }
+    }
+
+    private fun open(screen: Screen) {
+        platform.player.stop()
+        currentMessage.value = null
+        currentScreen.value = screen
     }
 
     fun startRecording() {
@@ -90,17 +99,23 @@ class AppModel(
     }
 
     fun edit(id: String, change: (Transcript) -> Transcript) {
-        scope.launch { controller.open(id).edit(change) }
+        scope.launch {
+            currentMessage.value = messageOf("保存できませんでした") {
+                controller.open(id).edit(change)
+                null
+            }
+        }
     }
 
     fun play(id: String, fromSample: Long) =
         platform.player.play(store.audio(id).toString(), fromSample * 1000 / SAMPLE_RATE)
 
     fun delete(id: String) {
-        show(Screen.List)
+        open(Screen.List)
         scope.launch {
-            val deleted = controller.delete(id)
-            currentMessage.value = if (deleted) null else "処理が終わってから削除してください"
+            currentMessage.value = messageOf("削除できませんでした") {
+                if (controller.delete(id)) null else "処理が終わってから削除してください"
+            }
             refresh()
         }
     }
@@ -114,7 +129,14 @@ class AppModel(
         lock.lock()
     }
 
-    private fun refresh() {
+    private suspend fun messageOf(failure: String, action: suspend () -> String?): String? = try {
+        action()
+    } catch (e: IOException) {
+        "$failure: ${e.message}"
+    }
+
+    /** 古い読み取りの結果が新しい一覧を上書きしないよう、1回ずつ読む */
+    private suspend fun refresh() = refreshing.withLock {
         summaries.value = store.list().map { transcript ->
             val text = transcript.utterances.joinToString(" ") { it.text }
             RecordingSummary(transcript.id, transcript.createdAt, transcript.samples, text.take(PREVIEW_LENGTH))
