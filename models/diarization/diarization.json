@@ -1,0 +1,5 @@
+{
+  "file": "diarization.onnx",
+  "chunkMs": 27200,
+  "threads": 2
+}

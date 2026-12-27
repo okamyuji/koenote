@@ -1,0 +1,21 @@
+# 作業用
+docs/superpowers/
+.superpowers/
+
+# 取得物と生成物
+native/out/
+native/deps/
+models/**/*.onnx
+models/**/tokens.txt
+build/
+.gradle/
+.kotlin/
+iosApp/*.xcodeproj
+iosApp/DerivedData/
+iosApp/iosApp/Info.plist
+
+# 環境ごとの設定
+local.properties
+iosApp/Config.xcconfig
+.idea/
+.DS_Store

@@ -1,0 +1,18 @@
+{
+  "id": "kanaria-v1.0-q8",
+  "type": "transducer",
+  "files": {
+    "encoder": "encoder.q8.onnx",
+    "decoder": "decoder.onnx",
+    "joiner": "joiner.onnx",
+    "tokens": "tokens.txt"
+  },
+  "featureDim": 80,
+  "threads": 2,
+  "chunk": {
+    "maxSeconds": 15,
+    "silenceSeconds": 0.4,
+    "searchSeconds": 6,
+    "speechThreshold": 0.4
+  }
+}
