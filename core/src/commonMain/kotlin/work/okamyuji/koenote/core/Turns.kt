@@ -36,9 +36,9 @@ fun buildTurns(tokens: List<Token>, timeline: SpeakerTimeline): List<Turn> {
     val speakers = tokens.map { timeline.speakerAt(it.start) }
     val first = speakers.firstOrNull { it != null }
     val runs = mutableListOf<Turn>()
-    tokens.zip(speakers) { token, speaker ->
+    tokens.forEachIndexed { index, token ->
         val last = runs.lastOrNull()
-        val current = speaker ?: last?.speaker ?: first
+        val current = speakers[index] ?: last?.speaker ?: first
         if (last != null && last.speaker == current) runs.append(token) else runs += Turn(current, listOf(token))
     }
     return absorbShortTurns(runs).let(::moveClosingMarks)

@@ -79,7 +79,7 @@ class RecordingControllerTest {
     }
 
     private fun TestScope.controller() = RecordingController(store, microphone, backgroundScope, { clock }, { readFree() }) {
-        TranscriptionWorker(store, it, config) { newEngine() }
+        TranscriptionWorker(store, it) { SpeechModel(config) { newEngine() } }
     }
 
     private fun TestScope.advance(ms: Long = 1000) {

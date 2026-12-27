@@ -81,7 +81,9 @@ class TranscriptionWorkerTest {
     @AfterTest
     fun `開いたままのファイルがない`() = fs.checkNoOpenFiles()
 
-    private fun worker(id: String) = TranscriptionWorker(store, id, config) { newEngine().also(engines::add) }
+    private fun worker(id: String) = TranscriptionWorker(store, id) {
+        SpeechModel(config) { newEngine().also(engines::add) }
+    }
 
     /** 話者0は8192、話者1は16384、nullは無音 */
     private fun pcm(vararg spans: Pair<Int?, Double>) = spans.flatMap { (speaker, seconds) ->

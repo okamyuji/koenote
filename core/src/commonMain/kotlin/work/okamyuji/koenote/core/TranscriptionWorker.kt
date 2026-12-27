@@ -19,8 +19,7 @@ private const val RELEASE_PAUSE_MS = 30_000L
 class TranscriptionWorker(
     private val store: RecordingStore,
     private val id: String,
-    private val config: ModelConfig,
-    private val newEngine: () -> SpeechEngine,
+    private val loadModel: suspend () -> SpeechModel,
 ) {
     private val state = MutableStateFlow(store.load(id))
     private val editing = Mutex()
@@ -46,12 +45,15 @@ class TranscriptionWorker(
     /** [recording]がfalseになり、残りをすべて処理したら戻る */
     suspend fun run(recording: StateFlow<Boolean>) {
         if (state.value.finished) return
-        if (store.hasAudio(id)) store.openAudio(id).use { Session(it).use { session -> session.follow(recording) } }
-        edit { it.copy(modelId = config.id, finished = true) }
+        if (store.hasAudio(id)) {
+            val model = loadModel()
+            store.openAudio(id).use { Session(it, model).use { session -> session.follow(recording) } }
+        }
+        edit { it.copy(finished = true) }
     }
 
-    private inner class Session(private val audio: WavReader) : AutoCloseable {
-        private val chunker = Chunker(config.chunk, state.value.transcribed)
+    private inner class Session(private val audio: WavReader, private val model: SpeechModel) : AutoCloseable {
+        private val chunker = Chunker(model.config.chunk, state.value.transcribed)
         private var timeline = SpeakerTimeline()
         private var engine: SpeechEngine? = null
         private var textPosition = state.value.transcribed
@@ -113,7 +115,7 @@ class TranscriptionWorker(
             edit {
                 val utterance = Utterance(it.nextUtteranceId(), chunk.start, end, null, text, tokens)
                 it.copy(
-                    modelId = config.id,
+                    modelId = model.config.id,
                     samples = available,
                     transcribed = end,
                     utterances = if (text.isBlank()) it.utterances else it.utterances + utterance,
@@ -127,7 +129,7 @@ class TranscriptionWorker(
                 engine().finishSpeakers()
                 collectSpeakers(complete = true)
             }
-            edit { it.copy(samples = available, transcribed = available) }
+            edit { it.copy(modelId = model.config.id, samples = available, transcribed = available) }
         }
 
         private suspend fun collectSpeakers(complete: Boolean) {
@@ -135,7 +137,7 @@ class TranscriptionWorker(
             edit { it.assignSpeakers(timeline, complete) }
         }
 
-        private fun engine(): SpeechEngine = engine ?: newEngine().also { engine = it }
+        private fun engine(): SpeechEngine = engine ?: model.newEngine().also { engine = it }
 
         override fun close() {
             engine?.close()

@@ -1,5 +1,8 @@
 package work.okamyuji.koenote.core
 
+/** 読み込めるようになったモデル */
+class SpeechModel(val config: ModelConfig, val newEngine: () -> SpeechEngine)
+
 /** 端末内の推論。1つの録音に1つ作り、同時に複数の処理から使わない */
 interface SpeechEngine : AutoCloseable {
     /** [WINDOW_SAMPLES]個の標本を順に渡す */

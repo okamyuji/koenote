@@ -12,4 +12,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "koenote"
-include(":core")
+include(":core", ":shared", ":androidApp")

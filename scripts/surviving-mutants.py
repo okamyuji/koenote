@@ -17,7 +17,7 @@ GENERATED_METHODS = re.compile(
 )
 GENERATED_CALLS = re.compile(
     r"kotlin/ResultKt::throwOnFailure|kotlin/jvm/internal/Intrinsics|coroutines/intrinsics|InlineMarker"
-    r"|kotlin/jdk7/AutoCloseableKt::closeFinally"
+    r"|CloseableKt::closeFinally"
 )
 
 

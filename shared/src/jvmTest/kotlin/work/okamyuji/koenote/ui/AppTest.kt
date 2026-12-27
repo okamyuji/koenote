@@ -1,0 +1,321 @@
+package work.okamyuji.koenote.ui
+
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextRange
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import okio.Path.Companion.toPath
+import okio.fakefilesystem.FakeFileSystem
+import work.okamyuji.koenote.AppModel
+import work.okamyuji.koenote.License
+import work.okamyuji.koenote.Platform
+import work.okamyuji.koenote.Player
+import work.okamyuji.koenote.core.AppLock
+import work.okamyuji.koenote.core.AuthResult
+import work.okamyuji.koenote.core.Microphone
+import work.okamyuji.koenote.core.RecordingController
+import work.okamyuji.koenote.core.RecordingStore
+import work.okamyuji.koenote.core.SAMPLE_RATE
+import work.okamyuji.koenote.core.Speaker
+import work.okamyuji.koenote.core.SpeechModel
+import work.okamyuji.koenote.core.TranscriptionWorker
+import work.okamyuji.koenote.core.Utterance
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+private class SilentPlayer : Player {
+    override val position = MutableStateFlow<Long?>(null)
+    val played = mutableListOf<Long>()
+
+    override fun play(path: String, fromMs: Long) {
+        played += fromMs
+        position.value = fromMs
+    }
+
+    override fun stop() {
+        position.value = null
+    }
+}
+
+private class SilentMicrophone : Microphone {
+    var listener: Microphone.Listener? = null
+
+    override fun start(listener: Microphone.Listener) {
+        this.listener = listener
+    }
+
+    override fun stop() = Unit
+}
+
+@OptIn(ExperimentalTestApi::class)
+class AppTest {
+    private val fs = FakeFileSystem().apply { emulateUnix() }
+    private val store = RecordingStore(fs, "/r".toPath())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val player = SilentPlayer()
+    private val microphone = SilentMicrophone()
+    private var auth = AuthResult.Success
+    private var microphoneAllowed = true
+    private var loadModel: suspend () -> SpeechModel = { kotlinx.coroutines.awaitCancellation() }
+
+    @AfterTest
+    fun close() = scope.cancel()
+
+    private fun model() = AppModel(
+        controller = RecordingController(store, microphone, scope, { 1000 }, { Long.MAX_VALUE }) {
+            TranscriptionWorker(store, it) { loadModel() }
+        },
+        lock = AppLock { auth },
+        platform = Platform(player, { microphoneAllowed }, { "12月27日" }, { listOf(License("Kanaria", "Apache License")) }),
+        store = store,
+        scope = scope,
+    )
+
+    private fun saved(): String = store.create(1000, "m").copy(
+        samples = 380L * SAMPLE_RATE,
+        finished = true,
+        speakers = listOf(Speaker(1, "話者1"), Speaker(2, "話者2")),
+        utterances = listOf(
+            Utterance(1, 0, 32_000, 1, "おはよう"),
+            Utterance(2, 78L * SAMPLE_RATE, 80L * SAMPLE_RATE, 2, "いい天気だね"),
+            Utterance(3, 90L * SAMPLE_RATE, 91L * SAMPLE_RATE, 1, "そうだね"),
+        ),
+    ).also(store::save).id
+
+    private fun ComposeUiTest.open(model: AppModel, unlock: Boolean = true) {
+        setContent { App(model) }
+        if (unlock) model.unlock()
+    }
+
+    private fun ComposeUiTest.waitFor(matcher: SemanticsMatcher) =
+        waitUntil(timeoutMillis = 5000) { onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun ComposeUiTest.waitForText(text: String) = waitFor(hasText(text, substring = true))
+
+    private fun ComposeUiTest.waitUntilGone(text: String) = waitUntil(timeoutMillis = 5000) {
+        onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isEmpty()
+    }
+
+    private fun ComposeUiTest.click(text: String) {
+        waitForText(text)
+        onAllNodesWithText(text).onFirst().performClick()
+    }
+
+    private fun ComposeUiTest.openDetail(): String {
+        val id = saved()
+        open(model())
+        click("おはよう いい天気だね そうだね")
+        waitForText("話者2")
+        return id
+    }
+
+    private fun texts(id: String) = store.load(id).utterances.map { it.text }
+
+    @Test
+    fun `施錠中は文字起こしを画面に置かない`() = runComposeUiTest {
+        saved()
+        auth = AuthResult.Failed
+        open(model())
+        waitForText("ロックを解除")
+        waitUntilGone("おはよう")
+    }
+
+    @Test
+    fun `認証に成功すると一覧を見せる`() = runComposeUiTest {
+        saved()
+        val model = model()
+        open(model, unlock = false)
+        click("ロックを解除")
+        waitForText("おはよう")
+        waitForText("6分20秒")
+        waitForText("12月27日")
+        model.onBackground()
+        waitUntilGone("おはよう")
+    }
+
+    @Test
+    fun `端末に画面ロックがなければ設定を促す`() = runComposeUiTest {
+        auth = AuthResult.NotConfigured
+        open(model())
+        waitForText("画面ロックを設定")
+    }
+
+    @Test
+    fun `停止中と録音中を見分けられる`() = runComposeUiTest {
+        val model = model()
+        open(model)
+        waitFor(hasContentDescription("停止中"))
+        onNodeWithContentDescription("録音を始める").performClick()
+        waitFor(hasContentDescription("録音中 0秒"))
+        repeat(65) { microphone.listener?.onPcm(ShortArray(SAMPLE_RATE), SAMPLE_RATE) }
+        waitFor(hasContentDescription("録音中 1分5秒"))
+        microphone.listener?.onInterrupted(true)
+        waitFor(hasContentDescription("中断中 1分5秒"))
+        onNodeWithContentDescription("録音を止める").performClick()
+        waitFor(hasContentDescription("文字起こし中"))
+    }
+
+    @Test
+    fun `録音中に施錠しても時間と停止だけは使える`() = runComposeUiTest {
+        saved()
+        val model = model()
+        open(model)
+        waitFor(hasContentDescription("録音を始める"))
+        onNodeWithContentDescription("録音を始める").performClick()
+        waitFor(hasContentDescription("録音中 0秒"))
+        val id = model.controller.state.value.id!!
+        model.edit(id) { it.copy(utterances = listOf(Utterance(1, 0, 1, null, "ないしょの話"))) }
+        waitForText("ないしょの話")
+        model.onBackground()
+        waitForText("ロックを解除")
+        waitUntilGone("ないしょの話")
+        onNodeWithContentDescription("録音中 0秒").assertIsDisplayed()
+        onNodeWithContentDescription("録音を止める").performClick()
+        waitUntil(timeoutMillis = 5000) { model.controller.state.value.id == null }
+        waitForText("ロックを解除")
+    }
+
+    @Test
+    fun `マイクを使えなければ設定の直し方を伝える`() = runComposeUiTest {
+        microphoneAllowed = false
+        open(model())
+        waitFor(hasContentDescription("録音を始める"))
+        onNodeWithContentDescription("録音を始める").performClick()
+        waitForText("マイクの使用を許可")
+    }
+
+    @Test
+    fun `発言者の名前を変えると全部の発言に反映する`() = runComposeUiTest {
+        val id = openDetail()
+        click("話者1")
+        waitForText("発言者を変える")
+        onNode(hasSetTextAction()).performTextClearance()
+        onNode(hasSetTextAction()).performTextInput("お母さん")
+        click("名前を保存")
+        waitUntil(timeoutMillis = 5000) { onAllNodesWithText("お母さん").fetchSemanticsNodes().size == 2 }
+        assertEquals("お母さん", store.load(id).speakers.first().name)
+    }
+
+    @Test
+    fun `1つの発言だけを別の人に変える`() = runComposeUiTest {
+        val id = openDetail()
+        click("話者1")
+        click("この発言だけ「話者2」にする")
+        waitUntil(timeoutMillis = 5000) { store.load(id).utterances.map { it.speakerId } == listOf<Int?>(2, 2, 1) }
+        waitUntilGone("発言者を変える")
+    }
+
+    @Test
+    fun `1つの発言だけを新しい人に変える`() = runComposeUiTest {
+        val id = openDetail()
+        click("話者1")
+        click("この発言だけ新しい人にする")
+        waitForText("話者3")
+        assertEquals(listOf<Int?>(3, 2, 1), store.load(id).utterances.map { it.speakerId })
+    }
+
+    @Test
+    fun `2人を1人にまとめる`() = runComposeUiTest {
+        val id = openDetail()
+        click("話者1")
+        click("「話者1」を全部「話者2」にまとめる")
+        waitUntilGone("話者1")
+        assertEquals(listOf<Int?>(2, 2, 2), store.load(id).utterances.map { it.speakerId })
+    }
+
+    @Test
+    fun `本文を直す`() = runComposeUiTest {
+        val id = openDetail()
+        waitFor(hasContentDescription("「おはよう」を編集"))
+        onNodeWithContentDescription("「おはよう」を編集").performClick()
+        onNode(hasSetTextAction()).performTextClearance()
+        onNode(hasSetTextAction()).performTextInput("おはようございます")
+        click("保存")
+        waitForText("おはようございます")
+        assertEquals(listOf("おはようございます", "いい天気だね", "そうだね"), texts(id))
+    }
+
+    @Test
+    fun `カーソルの位置で発言を分ける`() = runComposeUiTest {
+        val id = openDetail()
+        onNodeWithContentDescription("「いい天気だね」を編集").performClick()
+        onNode(hasSetTextAction()).performTextInputSelection(TextRange(4))
+        click("カーソルの位置で分ける")
+        waitUntil(timeoutMillis = 5000) { texts(id) == listOf("おはよう", "いい天気", "だね", "そうだね") }
+    }
+
+    @Test
+    fun `発言を押すとその位置から再生する`() = runComposeUiTest {
+        openDetail()
+        waitForText("1分18秒")
+        click("いい天気だね")
+        waitForText("再生を止める")
+        assertEquals(listOf(78_000L), player.played)
+        click("再生を止める")
+        waitUntilGone("再生を止める")
+    }
+
+    @Test
+    fun `確認してから削除する`() = runComposeUiTest {
+        openDetail()
+        click("削除")
+        waitForText("元に戻せません")
+        click("やめる")
+        waitUntilGone("元に戻せません")
+        assertEquals(1, store.list().size)
+        click("削除")
+        click("削除する")
+        waitForText("録音ボタンを押すと")
+        assertTrue(store.list().isEmpty())
+    }
+
+    @Test
+    fun `発言者が決まる前と見つからないときを区別する`() = runComposeUiTest {
+        val id = saved()
+        store.save(store.load(id).copy(utterances = listOf(Utterance(1, 0, 1, null, "だれの声"))))
+        open(model())
+        click("だれの声")
+        waitForText("発言者不明")
+    }
+
+    @Test
+    fun `ライセンスの全文を見せて一覧に戻れる`() = runComposeUiTest {
+        open(model())
+        click("ライセンス")
+        waitForText("Apache License")
+        onNodeWithText("Kanaria").assertIsDisplayed()
+        onNodeWithContentDescription("戻る").performClick()
+        waitForText("録音ボタンを押すと")
+    }
+
+    @Test
+    fun `失敗の理由を画面に出す`() = runComposeUiTest {
+        loadModel = { throw IllegalArgumentException("model.jsonの誤り") }
+        val model = model()
+        open(model)
+        waitFor(hasContentDescription("録音を始める"))
+        onNodeWithContentDescription("録音を始める").performClick()
+        waitForText("model.jsonの誤り")
+        waitFor(hasContentDescription("録音中 0秒"))
+    }
+}

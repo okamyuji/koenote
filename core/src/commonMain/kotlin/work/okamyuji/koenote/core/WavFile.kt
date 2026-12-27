@@ -5,6 +5,7 @@ import okio.FileHandle
 import okio.FileSystem
 import okio.Path
 import okio.buffer
+import okio.use
 
 private const val HEADER_BYTES = 44L
 private const val SAMPLE_BYTES = 2
