@@ -49,7 +49,7 @@ class TranscriptionWorker(
             val model = loadModel()
             store.openAudio(id).use { Session(it, model).use { session -> session.follow(recording) } }
         }
-        edit { it.copy(finished = true) }
+        edit { it.joinContinued().copy(finished = true) }
     }
 
     private inner class Session(private val audio: WavReader, private val model: SpeechModel) : AutoCloseable {

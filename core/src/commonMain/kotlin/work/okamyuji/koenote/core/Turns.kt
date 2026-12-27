@@ -1,10 +1,13 @@
 package work.okamyuji.koenote.core
 
+import kotlin.math.abs
+
 private const val FRAME_SAMPLES = 160
 private const val MAX_SPEAKERS = 8
 private const val LOOK_BEHIND_SAMPLES = 3200
 private const val LOOK_AHEAD_SAMPLES = 6400
 private const val MIN_TURN_SAMPLES = SAMPLE_RATE * 6L / 10
+private const val SNAP_SAMPLES = SAMPLE_RATE * 8L / 10
 private const val CLOSING_MARKS = "。、！？!?…」』）)"
 
 /** 10ミリ秒ごとに、誰が話しているかをビットで持つ */
@@ -41,7 +44,7 @@ fun buildTurns(tokens: List<Token>, timeline: SpeakerTimeline): List<Turn> {
         val current = speakers[index] ?: last?.speaker ?: first
         if (last != null && last.speaker == current) runs.append(token) else runs += Turn(current, listOf(token))
     }
-    return absorbShortTurns(runs).let(::moveClosingMarks)
+    return absorbShortTurns(runs).let(::settleBoundaries)
 }
 
 private fun absorbShortTurns(runs: List<Turn>): List<Turn> = runs.fold(mutableListOf()) { result, run ->
@@ -51,12 +54,30 @@ private fun absorbShortTurns(runs: List<Turn>): List<Turn> = runs.fold(mutableLi
     result
 }
 
-private fun moveClosingMarks(turns: List<Turn>): List<Turn> = turns.fold(mutableListOf()) { result, turn ->
-    val marks = if (result.isEmpty()) emptyList() else turn.tokens.takeWhile { it.text.all(CLOSING_MARKS::contains) }
-    marks.forEach(result::append)
-    if (marks.size < turn.tokens.size) result += turn.copy(tokens = turn.tokens.drop(marks.size))
+/** 話者分離の境目は1〜2文字ずれるので、近くの句読点か間のある所へ寄せる */
+private fun settleBoundaries(turns: List<Turn>): List<Turn> = turns.fold(mutableListOf()) { result, turn ->
+    val previous = result.lastOrNull()
+    val tokens = previous?.tokens.orEmpty() + turn.tokens
+    val cut = if (previous == null) 0 else boundaryNear(previous.tokens.size, tokens)
+    if (previous != null) result[result.lastIndex] = previous.copy(tokens = tokens.take(cut ?: tokens.size))
+    if (cut != null) result += turn.copy(tokens = tokens.drop(cut))
     result
 }
+
+/** 句読点から始まる位置は選ばない。記号しか残っていなければnull */
+private fun boundaryNear(index: Int, tokens: List<Token>): Int? {
+    val starts = tokens.indices.filter { it > 0 && !tokens[it].isClosingMark() }
+    val origin = tokens[starts.firstOrNull { it >= index } ?: return null].start
+    return starts.filter { abs(tokens[it].start - origin) <= SNAP_SAMPLES }.maxBy { preference(it, origin, tokens) }
+}
+
+private fun preference(at: Int, origin: Long, tokens: List<Token>): Long {
+    val pause = tokens[at].start - tokens[at - 1].start
+    val afterMark = if (tokens[at - 1].isClosingMark()) SAMPLE_RATE else 0
+    return pause + afterMark - abs(tokens[at].start - origin) * 15 / 100
+}
+
+private fun Token.isClosingMark() = text.all(CLOSING_MARKS::contains)
 
 private fun MutableList<Turn>.append(token: Token) {
     this[lastIndex] = last().copy(tokens = last().tokens + token)

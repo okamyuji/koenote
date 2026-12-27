@@ -19,7 +19,7 @@ class TurnsTest {
 
     @Test
     fun `話者が変わる所で分ける`() {
-        val tokens = listOf(token("お", 0.2), token("はよう", 1.0), token("やあ", 3.2), token("元気", 4.0))
+        val tokens = listOf(token("お", 0.2), token("はよう", 1.0), token("やあ", 3.2), token("元気", 4.3))
         assertEquals(listOf(0 to "おはよう", 1 to "やあ元気"), buildTurns(tokens, timeline(0 to 3.0, 1 to 3.0)).summary())
     }
 
@@ -31,10 +31,58 @@ class TurnsTest {
     }
 
     @Test
-    fun `0点6秒続いたら別の話者として分ける`() {
+    fun `0点6秒続いた返事は別の話者として分ける`() {
         val tokens = listOf(token("あ", 0.2), token("い", 2.2), token("う", 2.8), token("え", 5.0), token("お", 6.0))
         val turns = buildTurns(tokens, timeline(0 to 2.0, 1 to 2.0, 0 to 4.0))
         assertEquals(listOf(0 to "あ", 1 to "いう", 0 to "えお"), turns.summary())
+    }
+
+    @Test
+    fun `次の人の先頭の文字が前の人に付いていたら間のある所へ戻す`() {
+        val tokens = listOf(
+            token("あお", 1.0), token("い", 1.2), token("つ", 2.0), token("き", 2.2), token("は", 2.4), token("でる", 3.4),
+        )
+        assertEquals(listOf(0 to "あおい", 1 to "つきはでる"), buildTurns(tokens, timeline(0 to 2.1, 1 to 3.0)).summary())
+    }
+
+    @Test
+    fun `前の人の末尾の文字が次の人に付いていたら間のある所へ進める`() {
+        val tokens = listOf(
+            token("さ", 1.2), token("く", 1.4), token("ら", 1.6), token("ふ", 2.2), token("ゆ", 2.4), token("だ", 3.4),
+        )
+        assertEquals(listOf(0 to "さくら", 1 to "ふゆだ"), buildTurns(tokens, timeline(0 to 1.4, 1 to 3.0)).summary())
+    }
+
+    @Test
+    fun `句読点があれば間の長さより優先する`() {
+        val tokens = listOf(
+            token("はい", 1.0), token("。", 1.6), token("そ", 1.7), token("う", 2.2), token("です", 3.4),
+        )
+        assertEquals(listOf(0 to "はい。", 1 to "そうです"), buildTurns(tokens, timeline(0 to 1.9, 1 to 3.0)).summary())
+    }
+
+    @Test
+    fun `次に句読点が来る単語は優先しない`() {
+        val tokens = listOf(
+            token("あ", 1.0), token("い", 1.6), token("う", 2.0), token("。", 2.2), token("え", 3.0),
+        )
+        assertEquals(listOf(0 to "あ", 1 to "いう。え"), buildTurns(tokens, timeline(0 to 1.9, 1 to 3.0)).summary())
+    }
+
+    @Test
+    fun `間の長さがほぼ同じなら元の境目に近い方を選ぶ`() {
+        val tokens = listOf(
+            token("あ", 1.0), token("い", 1.32), token("う", 1.62), token("え", 1.92), token("お", 2.2), token("か", 3.2),
+        )
+        assertEquals(listOf(0 to "あい", 1 to "うえおか"), buildTurns(tokens, timeline(0 to 1.6, 1 to 3.0)).summary())
+    }
+
+    @Test
+    fun `離れた間には寄せない`() {
+        val tokens = listOf(
+            token("あ", 0.0), token("い", 1.5), token("う", 1.7), token("え", 2.35), token("お", 2.55), token("か", 3.6),
+        )
+        assertEquals(listOf(0 to "あいう", 1 to "えおか"), buildTurns(tokens, timeline(0 to 2.3, 1 to 3.0)).summary())
     }
 
     @Test
@@ -109,7 +157,7 @@ class TurnsTest {
 
     @Test
     fun `記号だけの区間は前の発言に含めて空の区間を残さない`() {
-        val tokens = listOf(token("あ", 0.0), token("い", 1.0), token("…", 3.0), token("…", 3.75))
+        val tokens = listOf(token("あ", 0.0), token("い", 1.0), token("…", 3.0), token("…", 4.2))
         assertEquals(listOf(0 to "あい……"), buildTurns(tokens, timeline(0 to 2.5, 1 to 2.5)).summary())
     }
 }

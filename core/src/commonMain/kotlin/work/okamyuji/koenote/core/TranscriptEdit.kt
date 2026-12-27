@@ -64,13 +64,22 @@ fun Transcript.splitUtterance(opened: Utterance, text: String, at: Int): Transcr
     if (at !in 1 until text.length) editText(opened, text)
     else rejoin(opened).editText(opened.id, text).splitUtterance(opened.id, at)
 
+/** 開いたときの範囲を1つの発言に戻す。前後の発言とつながっていれば、その部分は切り離す */
 private fun Transcript.rejoin(opened: Utterance): Transcript {
-    val index = utterances.indexOfFirst { it.id == opened.id }
-    val current = utterances.getOrNull(index) ?: return this
-    if (current.text == opened.text) return this
-    val whole = opened.copy(speakerId = current.speakerId, speakerEdited = current.speakerEdited)
-    val rest = utterances.drop(index + 1).dropWhile { it.start < opened.end }
-    return copy(utterances = utterances.take(index) + whole + rest)
+    val covered = utterances.filter { it.start < opened.end && it.end > opened.start }
+    val first = covered.firstOrNull() ?: return this
+    val before = first.part { it.start < opened.start }?.copy(end = opened.start)
+    val whole = opened.copy(speakerId = first.speakerId, speakerEdited = first.speakerEdited)
+    val after = covered.last().part { it.start >= opened.end }
+        ?.copy(id = maxOf(nextUtteranceId(), opened.id + 1), start = opened.end)
+    val index = utterances.indexOf(first)
+    val rest = utterances.drop(index + covered.size)
+    return copy(utterances = utterances.take(index) + listOfNotNull(before, whole, after) + rest)
+}
+
+private fun Utterance.part(select: (Token) -> Boolean): Utterance? {
+    val selected = tokens.filter(select)
+    return if (selected.isEmpty()) null else copy(text = selected.joinToString("") { it.text }, tokens = selected)
 }
 
 internal fun defaultSpeaker(id: Int) = Speaker(id, "話者$id")

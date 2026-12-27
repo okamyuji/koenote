@@ -161,6 +161,15 @@ class TranscriptionWorkerTest {
     }
 
     @Test
+    fun `15秒の上限で切れた同じ人の話は録音が終わるとつながる`() = runTest {
+        val result = finish(record(0 to 20.0))
+        val whole = result.utterances.single()
+        assertEquals(1, whole.speakerId)
+        assertEquals("あ".repeat(whole.tokens.size), whole.text)
+        assertTrue(whole.end - whole.start > 15 * SAMPLE_RATE)
+    }
+
+    @Test
     fun `話者の番号は話し始めた順に付ける`() = runTest {
         assertEquals(listOf<Pair<Int?, String>>(1 to "いいいい", 2 to "ああああ"), finish(record(1 to 2.0, null to 1.0, 0 to 2.0)).lines())
     }

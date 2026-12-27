@@ -1,5 +1,8 @@
 package work.okamyuji.koenote.core
 
+private const val JOIN_GAP_SAMPLES = SAMPLE_RATE
+private const val MAX_JOINED_SAMPLES = SAMPLE_RATE * 30
+
 /**
  * 話者分離の結果が届いた発言に発言者を付け、話者が変わる所で分ける。
  * 利用者が発言者を決めた発言は変えず、本文を直した発言は分けない。
@@ -38,3 +41,21 @@ private fun Transcript.withSlot(slot: Int): Transcript {
     val id = nextSpeakerId()
     return copy(speakers = speakers + defaultSpeaker(id), slots = slots + (slot to id))
 }
+
+/** 音声の区切りで切れた、同じ人の続きの発言をつなぐ。利用者が直した発言には触れない */
+internal fun Transcript.joinContinued(): Transcript =
+    copy(utterances = utterances.fold(mutableListOf()) { result, next ->
+        val previous = result.lastOrNull()
+        if (previous != null && previous.continuesTo(next)) {
+            result[result.lastIndex] =
+                previous.copy(end = next.end, text = previous.text + next.text, tokens = previous.tokens + next.tokens)
+        } else {
+            result += next
+        }
+        result
+    })
+
+private fun Utterance.continuesTo(next: Utterance): Boolean =
+    speakerId != null && speakerId == next.speakerId &&
+        listOf(this, next).none { it.textEdited || it.speakerEdited } &&
+        next.start - end < JOIN_GAP_SAMPLES && next.end - start <= MAX_JOINED_SAMPLES

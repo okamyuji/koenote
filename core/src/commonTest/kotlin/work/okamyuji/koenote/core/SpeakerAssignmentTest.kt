@@ -27,10 +27,10 @@ class SpeakerAssignmentTest {
 
     @Test
     fun `分けた発言の時刻が元の発言を覆う`() {
-        val tokens = arrayOf(Token("あ", 100), Token("い", 9000), Token("う", 18_000), Token("え", 30_000))
+        val tokens = arrayOf(Token("あ", 8000), Token("い", 9000), Token("う", 15_000), Token("え", 31_000))
         val result = transcript(utterance(1, 0, 32_000, *tokens), utterance(2, 32_000, 40_000, Token("お", 33_000))).assign()
         assertEquals(listOf("あい", "うえ", "お"), result.utterances.map { it.text })
-        assertEquals(listOf(0L to 18_000L, 18_000L to 32_000L, 32_000L to 40_000L), result.utterances.map { it.start to it.end })
+        assertEquals(listOf(0L to 15_000L, 15_000L to 32_000L, 32_000L to 40_000L), result.utterances.map { it.start to it.end })
         assertEquals(listOf(1, 3, 2), result.utterances.map { it.id })
         assertEquals(listOf(1, 2, null), result.utterances.map { it.speakerId })
         assertEquals(tokens.toList(), result.utterances.take(2).flatMap { it.tokens })
@@ -38,7 +38,7 @@ class SpeakerAssignmentTest {
 
     @Test
     fun `いくつ分けても発言の番号が重ならない`() {
-        val tokens = arrayOf(Token("あ", 100), Token("い", 9000), Token("う", 18_000), Token("え", 30_000))
+        val tokens = arrayOf(Token("あ", 8000), Token("い", 9000), Token("う", 15_000), Token("え", 31_000))
         val result = transcript(
             utterance(1, 0, 32_000, *tokens),
             utterance(5, 0, 32_000, *tokens),
@@ -69,7 +69,7 @@ class SpeakerAssignmentTest {
         assertSame(assigned, assigned.assign(complete = true))
     }
 
-    private val opened = utterance(1, 0, 32_000, Token("あ", 100), Token("い", 9000), Token("う", 18_000), Token("え", 30_000))
+    private val opened = utterance(1, 0, 32_000, Token("あ", 8000), Token("い", 9000), Token("う", 15_000), Token("え", 31_000))
     private val next = utterance(2, 32_000, 40_000, Token("お", 33_000))
 
     @Test
