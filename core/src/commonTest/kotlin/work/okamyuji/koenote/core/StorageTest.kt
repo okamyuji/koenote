@@ -171,6 +171,18 @@ class StorageTest {
     }
 
     @Test
+    fun `読めない録音があってもほかの録音は一覧に出る`() {
+        val good = store.create(1000, "m").id
+        val bad = store.create(2000, "m").id
+        val partly = object : ForwardingFileSystem(fs) {
+            override fun source(file: Path): Source =
+                if (bad in file.segments) throw IOException("読めない") else super.source(file)
+        }
+        assertEquals(listOf(good), RecordingStore(partly, root).list().map { it.id })
+        assertEquals(listOf(bad, good), store.list().map { it.id })
+    }
+
+    @Test
     fun `関係のないファイルは一覧に出さない`() {
         store.create(1000, "m")
         fs.write(root / ".DS_Store") { writeUtf8("x") }
