@@ -49,7 +49,7 @@ class SpeakerAssignmentTest {
     @Test
     fun `利用者が追加した人と話者分離の番号が混ざらない`() {
         val added = transcript(utterance(1, 0, 32_000, Token("あ", 0)), utterance(2, 32_000, 64_000, Token("い", 40_000)))
-            .addSpeaker(1)
+            .nameSpeaker(1, "話者1")
         val result = added.assign()
         assertEquals(listOf<Int?>(1, 2), result.utterances.map { it.speakerId })
         assertEquals(mapOf(1 to 2), result.slots)

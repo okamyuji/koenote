@@ -24,13 +24,15 @@ class RecordingFlowTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val device = UiDevice.getInstance(instrumentation)
-    private val controller = (context.applicationContext as KoenoteApplication).model.controller
+    private val model = (context.applicationContext as KoenoteApplication).model
+    private val controller = model.controller
     private val root = context.filesDir.toOkioPath() / "recordings"
     private val store = RecordingStore(FileSystem.SYSTEM, root)
 
     @Before
     fun prepare() {
         FileSystem.SYSTEM.deleteRecursively(root)
+        model.show(Screen.List)
         listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS).forEach {
             instrumentation.uiAutomation.grantRuntimePermission(context.packageName, it)
         }

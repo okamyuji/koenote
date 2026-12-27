@@ -1,5 +1,7 @@
 package work.okamyuji.koenote
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,15 +17,22 @@ import work.okamyuji.koenote.core.RecordingController
 import work.okamyuji.koenote.core.RecordingStore
 import work.okamyuji.koenote.core.SAMPLE_RATE
 import work.okamyuji.koenote.core.Transcript
+import work.okamyuji.koenote.core.Utterance
+import work.okamyuji.koenote.core.editText
 
 private const val PREVIEW_LENGTH = 60
 
 sealed interface Screen {
     data object List : Screen
 
-    data class Detail(val id: String) : Screen
+    data class Detail(val id: String, val editing: Boolean = false) : Screen
 
     data object Licenses : Screen
+}
+
+/** いま直している1つの発言。長い会話でも、入力欄はこの1つだけを作る */
+class ActiveEdit(val recordingId: String, val utterance: Utterance, cursor: Int) {
+    val field = TextFieldState(utterance.text, TextRange(cursor))
 }
 
 data class RecordingSummary(val id: String, val createdAt: Long, val samples: Long, val preview: String)
@@ -60,10 +69,13 @@ class AppModel(
     private val currentScreen = MutableStateFlow<Screen>(Screen.List)
     private val currentMessage = MutableStateFlow<String?>(null)
     private val refreshing = Mutex()
+    private val currentEdit = MutableStateFlow<ActiveEdit?>(null)
+    private val committing = Mutex()
 
     val recordings: StateFlow<List<RecordingSummary>> = summaries.asStateFlow()
     val screen: StateFlow<Screen> = currentScreen.asStateFlow()
     val message: StateFlow<String?> = currentMessage.asStateFlow()
+    val activeEdit: StateFlow<ActiveEdit?> = currentEdit.asStateFlow()
 
     init {
         scope.launch {
@@ -72,9 +84,9 @@ class AppModel(
         controller.resumePending()
     }
 
-    fun show(screen: Screen) {
+    fun show(screen: Screen) = commitEdit {
         open(screen)
-        scope.launch { refresh() }
+        refresh()
     }
 
     private fun open(screen: Screen) {
@@ -107,10 +119,51 @@ class AppModel(
         }
     }
 
+    fun startEdit(id: String, utteranceId: Int, cursor: Int) = commitEdit {
+        platform.player.stop()
+        val utterance = controller.open(id).transcript.value.utterances.firstOrNull { it.id == utteranceId }
+        currentScreen.value = Screen.Detail(id, editing = true)
+        currentEdit.value = utterance?.let { ActiveEdit(id, it, cursor.coerceIn(0, it.text.length)) }
+    }
+
+    /** 直している本文を保存してから、同じ発言に[change]を加える */
+    fun changeEdited(change: (Transcript, Utterance, String, Int) -> Transcript) {
+        val active = currentEdit.value ?: return
+        val text = active.field.text.toString()
+        val cursor = active.field.selection.start
+        commitEdit { controller.open(active.recordingId).edit { change(it, active.utterance, text, cursor) } }
+    }
+
+    /** 保存できたときだけ[next]へ進む。保存できなければ、直した本文を入力欄に残す */
+    fun commitEdit(next: suspend () -> Unit = {}) {
+        scope.launch {
+            committing.withLock {
+                currentMessage.value = messageOf("保存できませんでした") {
+                    currentEdit.value?.let { save(it) }
+                    currentEdit.value = null
+                    next()
+                    null
+                }
+            }
+        }
+    }
+
+    /** 保存している間に打たれた文字も残す */
+    private suspend fun save(active: ActiveEdit) {
+        var saved = active.utterance
+        while (saved.text != active.field.text.toString()) {
+            val before = saved
+            val text = active.field.text.toString()
+            controller.open(active.recordingId).edit { it.editText(before, text) }
+            saved = before.copy(text = text)
+        }
+    }
+
     fun play(id: String, fromSample: Long) =
         platform.player.play(store.audio(id).toString(), fromSample * 1000 / SAMPLE_RATE)
 
     fun delete(id: String) {
+        currentEdit.value = null
         open(Screen.List)
         scope.launch {
             currentMessage.value = messageOf("削除できませんでした") {
@@ -125,6 +178,7 @@ class AppModel(
     }
 
     fun onBackground() {
+        commitEdit()
         platform.player.stop()
         lock.lock()
     }

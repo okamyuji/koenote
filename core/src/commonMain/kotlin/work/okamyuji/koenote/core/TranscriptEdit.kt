@@ -1,8 +1,10 @@
 package work.okamyuji.koenote.core
 
+/** いる人の名前にしたら、その人にまとめる */
 fun Transcript.renameSpeaker(id: Int, name: String): Transcript {
     val trimmed = name.trim()
     if (trimmed.isEmpty()) return this
+    speakers.firstOrNull { it.name == trimmed && it.id != id }?.let { return mergeSpeakers(from = id, into = it.id) }
     return copy(speakers = speakers.map { if (it.id == id) it.copy(name = trimmed) else it })
 }
 
@@ -11,10 +13,24 @@ fun Transcript.assignSpeaker(utteranceId: Int, speakerId: Int): Transcript {
     return updateUtterance(utteranceId) { it.copy(speakerId = speakerId, speakerEdited = true) }
 }
 
-fun Transcript.addSpeaker(utteranceId: Int): Transcript {
-    if (utterances.none { it.id == utteranceId }) return this
-    val id = nextSpeakerId()
-    return copy(speakers = speakers + defaultSpeaker(id)).assignSpeaker(utteranceId, id)
+/** 1つの発言だけに名前を付ける。いる人の名前ならその人、いなければ新しい人になる */
+fun Transcript.nameSpeaker(utteranceId: Int, name: String): Transcript {
+    val trimmed = name.trim()
+    if (trimmed.isEmpty() || utterances.none { it.id == utteranceId }) return this
+    speakers.firstOrNull { it.name == trimmed }?.let { return assignSpeaker(utteranceId, it.id) }
+    val added = Speaker(nextSpeakerId(), trimmed)
+    return copy(speakers = speakers + added).assignSpeaker(utteranceId, added.id)
+}
+
+fun Transcript.joinPrevious(utteranceId: Int): Transcript {
+    val index = utterances.indexOfFirst { it.id == utteranceId }
+    if (index < 1) return this
+    val previous = utterances[index - 1]
+    val next = utterances[index]
+    // 片方の時刻が欠けていると、あとで分けるときに位置を誤る
+    val tokens = listOf(previous, next).map { it.tokens }.takeIf { parts -> parts.all { it.isNotEmpty() } }.orEmpty().flatten()
+    val whole = previous.copy(end = next.end, text = previous.text + next.text, tokens = tokens, textEdited = true)
+    return copy(utterances = utterances.take(index - 1) + whole + utterances.drop(index + 1))
 }
 
 fun Transcript.mergeSpeakers(from: Int, into: Int): Transcript {
@@ -51,8 +67,12 @@ fun Transcript.splitUtterance(utteranceId: Int, at: Int): Transcript {
     return copy(utterances = utterances.take(index) + first + second + utterances.drop(index + 1))
 }
 
-fun Transcript.editText(utteranceId: Int, text: String): Transcript = updateUtterance(utteranceId) {
-    if (it.text == text) it else it.copy(text = text, tokens = emptyList(), textEdited = true)
+/** 本文を空にした発言は取り除く */
+fun Transcript.editText(utteranceId: Int, text: String): Transcript {
+    if (text.isBlank() && utterances.any { it.id == utteranceId }) return copy(utterances = utterances.filter { it.id != utteranceId })
+    return updateUtterance(utteranceId) {
+        if (it.text == text) it else it.copy(text = text, tokens = emptyList(), textEdited = true)
+    }
 }
 
 /** 編集を始めたときの発言[opened]の本文を直す。編集中に話者で分かれていれば、1つに戻してから直す */

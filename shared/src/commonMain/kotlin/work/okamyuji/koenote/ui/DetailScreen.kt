@@ -35,45 +35,63 @@ import work.okamyuji.koenote.AppModel
 import work.okamyuji.koenote.Screen
 import work.okamyuji.koenote.core.RecordingState
 import work.okamyuji.koenote.core.RecordingStatus
+import work.okamyuji.koenote.core.Speaker
 import work.okamyuji.koenote.core.Transcript
 import work.okamyuji.koenote.core.Utterance
 import work.okamyuji.koenote.core.formatDuration
+import work.okamyuji.koenote.core.renameSpeaker
 import work.okamyuji.koenote.core.secondsOf
 
 private sealed interface Dialog {
     data object Delete : Dialog
 
-    data class EditText(val utterance: Utterance) : Dialog
+    data class Rename(val speaker: Speaker) : Dialog
 
     data class EditSpeaker(val utterance: Utterance) : Dialog
 }
 
 @Composable
-fun DetailScreen(model: AppModel, id: String, state: RecordingState) {
+fun DetailScreen(model: AppModel, id: String, editing: Boolean, state: RecordingState) {
+    val active by model.activeEdit.collectAsState()
     val transcript by remember(id) { model.controller.open(id).transcript }.collectAsState()
     val position by model.platform.player.position.collectAsState()
     val message by model.message.collectAsState()
     var dialog by remember { mutableStateOf<Dialog?>(null) }
-    val back = { model.show(Screen.List) }
+    val back = { model.show(if (editing) Screen.Detail(id) else Screen.List) }
     BackHandler(back)
     Column(Modifier.fillMaxSize()) {
         TopBar(model.platform.formatDate(transcript.createdAt), back) {
+            if (editing) TextButton(onClick = back) { Text("完了") }
+            else TextButton(onClick = { model.show(Screen.Detail(id, editing = true)) }) { Text("全文を編集") }
             TextButton(onClick = { dialog = Dialog.Delete }) { Text("削除") }
         }
         if (state.status == RecordingStatus.Transcribing) StatusBadge(state, Modifier.padding(vertical = 8.dp))
         ErrorBanner(message ?: state.error)
+        SpeakerChips(transcript.speakers.map { it.name }) { name ->
+            dialog = Dialog.Rename(transcript.speakers.first { it.name == name })
+        }
         LazyColumn(
             Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(vertical = 8.dp),
         ) {
-            items(transcript.utterances, key = { it.id }) { utterance ->
+            if (editing) {
+                items(transcript.utterances, key = { it.id }) { utterance ->
+                    EditableUtterance(
+                        model,
+                        transcript,
+                        utterance,
+                        active?.takeIf { it.recordingId == id && it.utterance.id == utterance.id },
+                        onSpeaker = { dialog = Dialog.EditSpeaker(utterance) },
+                    )
+                }
+            } else items(transcript.utterances, key = { it.id }) { utterance ->
                 UtteranceItem(
                     transcript,
                     utterance,
                     UtteranceActions(
                         play = { model.play(id, utterance.start) },
-                        editText = { dialog = Dialog.EditText(utterance) },
+                        editText = { model.startEdit(id, utterance.id, utterance.text.length) },
                         editSpeaker = { dialog = Dialog.EditSpeaker(utterance) },
                     ),
                 )
@@ -85,7 +103,12 @@ fun DetailScreen(model: AppModel, id: String, state: RecordingState) {
     when (val current = dialog) {
         null -> Unit
         Dialog.Delete -> DeleteDialog(onDelete = { model.delete(id) }, close)
-        is Dialog.EditText -> EditTextDialog(current.utterance, { model.edit(id, it) }, close)
+        is Dialog.Rename -> RenameDialog(
+            current.speaker.name,
+            transcript.speakers.map { it.name } - current.speaker.name,
+            { name -> model.edit(id) { it.renameSpeaker(current.speaker.id, name) } },
+            close,
+        )
         is Dialog.EditSpeaker -> EditSpeakerDialog(transcript, current.utterance, { model.edit(id, it) }, close)
     }
 }
@@ -135,7 +158,7 @@ fun UtteranceItem(transcript: Transcript, utterance: Utterance, actions: Utteran
 }
 
 @Composable
-private fun SpeakerName(transcript: Transcript, utterance: Utterance, onClick: (() -> Unit)?) {
+fun SpeakerName(transcript: Transcript, utterance: Utterance, onClick: (() -> Unit)?) {
     val name = transcript.speakers.firstOrNull { it.id == utterance.speakerId }?.name
         ?: if (transcript.finished) "発言者不明" else "発言者を確認中"
     val color = speakerColor(utterance.speakerId)

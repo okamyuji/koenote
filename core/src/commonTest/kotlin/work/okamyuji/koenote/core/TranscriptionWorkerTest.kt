@@ -230,7 +230,7 @@ class TranscriptionWorkerTest {
         val worker = worker(id)
         val job = launch { worker.run(recording) }
         advance()
-        worker.edit { it.addSpeaker(it.utterances.single().id).renameSpeaker(1, "母") }
+        worker.edit { it.nameSpeaker(it.utterances.single().id, "話者1").renameSpeaker(1, "母") }
         recording.value = false
         job.join()
         assertEquals(listOf<Pair<Int?, String>>(1 to "ああああ"), worker.transcript.value.lines())

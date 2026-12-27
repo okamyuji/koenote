@@ -3,7 +3,9 @@ package work.okamyuji.koenote.ui
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -129,6 +131,27 @@ class AppTest {
         return id
     }
 
+    /** 上の一覧ではなく、発言に付いた名前を押す */
+    private fun ComposeUiTest.clickSpeakerOfFirstLine() {
+        onAllNodesWithText("話者1")[1].performClick()
+    }
+
+    private fun ComposeUiTest.openEditor(): String {
+        val id = openDetail()
+        click("全文を編集")
+        waitForText("完了")
+        return id
+    }
+
+    private fun ComposeUiTest.type(text: String) {
+        waitFor(hasSetTextAction())
+        onNode(hasSetTextAction()).performTextClearance()
+        onNode(hasSetTextAction()).performTextInput(text)
+    }
+
+    private fun ComposeUiTest.waitUntilSaved(id: String, vararg expected: String) =
+        waitUntil(timeoutMillis = 5000) { texts(id) == expected.toList() }
+
     private fun texts(id: String) = store.load(id).utterances.map { it.text }
 
     @Test
@@ -207,61 +230,145 @@ class AppTest {
     @Test
     fun `発言者の名前を変えると全部の発言に反映する`() = runComposeUiTest {
         val id = openDetail()
-        click("話者1")
+        clickSpeakerOfFirstLine()
         waitForText("発言者を変える")
         onNode(hasSetTextAction()).performTextClearance()
         onNode(hasSetTextAction()).performTextInput("お母さん")
-        click("名前を保存")
-        waitUntil(timeoutMillis = 5000) { onAllNodesWithText("お母さん").fetchSemanticsNodes().size == 2 }
+        click("「話者1」を全部この名前にする")
+        waitUntil(timeoutMillis = 5000) { onAllNodesWithText("お母さん").fetchSemanticsNodes().size == 3 }
         assertEquals("お母さん", store.load(id).speakers.first().name)
     }
 
     @Test
     fun `1つの発言だけを別の人に変える`() = runComposeUiTest {
         val id = openDetail()
-        click("話者1")
+        clickSpeakerOfFirstLine()
         click("この発言だけ「話者2」にする")
         waitUntil(timeoutMillis = 5000) { store.load(id).utterances.map { it.speakerId } == listOf<Int?>(2, 2, 1) }
         waitUntilGone("発言者を変える")
     }
 
     @Test
-    fun `1つの発言だけを新しい人に変える`() = runComposeUiTest {
+    fun `1つの発言だけに好きな名前を付ける`() = runComposeUiTest {
         val id = openDetail()
-        click("話者1")
-        click("この発言だけ新しい人にする")
-        waitForText("話者3")
+        clickSpeakerOfFirstLine()
+        waitForText("発言者を変える")
+        type("母")
+        click("この発言だけこの名前にする")
+        waitForText("母")
+        waitUntilGone("発言者を変える")
         assertEquals(listOf<Int?>(3, 2, 1), store.load(id).utterances.map { it.speakerId })
     }
 
     @Test
     fun `2人を1人にまとめる`() = runComposeUiTest {
         val id = openDetail()
-        click("話者1")
+        clickSpeakerOfFirstLine()
         click("「話者1」を全部「話者2」にまとめる")
         waitUntilGone("話者1")
         assertEquals(listOf<Int?>(2, 2, 2), store.load(id).utterances.map { it.speakerId })
     }
 
     @Test
-    fun `本文を直す`() = runComposeUiTest {
+    fun `話者の一覧から名前をまとめて変える`() = runComposeUiTest {
         val id = openDetail()
-        waitFor(hasContentDescription("「おはよう」を編集"))
-        onNodeWithContentDescription("「おはよう」を編集").performClick()
+        click("話者1")
+        waitForText("「話者1」の名前を全部変える")
         onNode(hasSetTextAction()).performTextClearance()
-        onNode(hasSetTextAction()).performTextInput("おはようございます")
-        click("保存")
-        waitForText("おはようございます")
-        assertEquals(listOf("おはようございます", "いい天気だね", "そうだね"), texts(id))
+        onNode(hasSetTextAction()).performTextInput("お母さん")
+        click("全部変える")
+        waitUntil(timeoutMillis = 5000) { onAllNodesWithText("お母さん").fetchSemanticsNodes().size == 3 }
+        assertEquals(listOf("お母さん", "話者2"), store.load(id).speakers.map { it.name })
     }
 
     @Test
-    fun `カーソルの位置で発言を分ける`() = runComposeUiTest {
+    fun `話者の一覧から2人を1人にまとめる`() = runComposeUiTest {
+        val id = openDetail()
+        click("話者1")
+        click("全部「話者2」にまとめる")
+        waitUntilGone("話者1")
+        assertEquals(listOf<Int?>(2, 2, 2), store.load(id).utterances.map { it.speakerId })
+    }
+
+    @Test
+    fun `会話全体を見ながら押した発言をその場で直す`() = runComposeUiTest {
+        val id = openEditor()
+        click("おはよう")
+        type("おはようございます")
+        onAllNodes(hasSetTextAction()).assertCountEquals(1)
+        click("いい天気だね")
+        waitUntilSaved(id, "おはようございます", "いい天気だね", "そうだね")
+        waitFor(hasSetTextAction() and hasText("いい天気だね"))
+        type("雨だね")
+        click("完了")
+        waitForText("全文を編集")
+        assertEquals(listOf("おはようございます", "雨だね", "そうだね"), texts(id))
+    }
+
+    @Test
+    fun `一覧の編集ボタンからその発言を直す`() = runComposeUiTest {
         val id = openDetail()
         onNodeWithContentDescription("「いい天気だね」を編集").performClick()
+        waitFor(hasSetTextAction() and hasText("いい天気だね"))
+        type("雨だね")
+        click("決定")
+        waitUntilSaved(id, "おはよう", "雨だね", "そうだね")
+        waitUntil(timeoutMillis = 5000) { onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun `直している発言をカーソルの位置で分けて前につなぐ`() = runComposeUiTest {
+        val id = openEditor()
+        click("いい天気だね")
+        type("いい天気ですね")
         onNode(hasSetTextAction()).performTextInputSelection(TextRange(4))
-        click("カーソルの位置で分ける")
-        waitUntil(timeoutMillis = 5000) { texts(id) == listOf("おはよう", "いい天気", "だね", "そうだね") }
+        click("ここで分ける")
+        waitUntilSaved(id, "おはよう", "いい天気", "ですね", "そうだね")
+        click("ですね")
+        waitFor(hasSetTextAction() and hasText("ですね"))
+        click("前とつなぐ")
+        waitUntilSaved(id, "おはよう", "いい天気ですね", "そうだね")
+        click("おはよう")
+        waitFor(hasSetTextAction() and hasText("おはよう"))
+        onAllNodesWithText("前とつなぐ").assertCountEquals(0)
+    }
+
+    @Test
+    fun `施錠されたら直しかけの発言を保存する`() = runComposeUiTest {
+        val id = saved()
+        val model = model()
+        open(model)
+        click("おはよう いい天気だね そうだね")
+        click("全文を編集")
+        click("おはよう")
+        type("こんにちは")
+        model.onBackground()
+        waitForText("ロックを解除")
+        waitUntilSaved(id, "こんにちは", "いい天気だね", "そうだね")
+        model.unlock()
+        waitForText("こんにちは")
+    }
+
+    @Test
+    fun `保存できなければ直した本文を残して理由を出す`() = runComposeUiTest {
+        val id = openEditor()
+        click("おはよう")
+        type("こんにちは")
+        fs.createDirectory("/r".toPath() / id / "transcript.json.tmp")
+        click("いい天気だね")
+        waitForText("保存できませんでした")
+        onNode(hasSetTextAction()).assertTextContains("こんにちは")
+        fs.delete("/r".toPath() / id / "transcript.json.tmp")
+        click("完了")
+        waitUntilSaved(id, "こんにちは", "いい天気だね", "そうだね")
+    }
+
+    @Test
+    fun `編集の画面でも時刻を押すとその位置から再生する`() = runComposeUiTest {
+        openEditor()
+        click("1分18秒")
+        waitForText("再生を止める")
+        assertEquals(listOf(78_000L), player.played)
     }
 
     @Test
@@ -327,7 +434,7 @@ class AppTest {
         open(model)
         click("おはようやあ")
         click("編集")
-        waitForText("発言を編集")
+        waitFor(hasSetTextAction())
         model.edit(id) {
             it.copy(
                 speakers = listOf(Speaker(1, "話者1"), Speaker(2, "話者2")),
@@ -340,7 +447,7 @@ class AppTest {
         waitUntil(timeoutMillis = 5000) { texts(id).size == 2 }
         onNode(hasSetTextAction()).performTextClearance()
         onNode(hasSetTextAction()).performTextInput("おはよう、やあ")
-        click("保存")
+        click("決定")
         waitUntil(timeoutMillis = 5000) { texts(id) != listOf("おはよう", "やあ") }
         assertEquals(listOf("おはよう、やあ"), texts(id))
     }

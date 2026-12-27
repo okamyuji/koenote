@@ -29,6 +29,47 @@ class TranscriptEditTest {
     }
 
     @Test
+    fun `いる人の名前に変えたらその人にまとめる`() {
+        assertEquals(transcript.mergeSpeakers(from = 1, into = 2), transcript.renameSpeaker(1, "話者2 "))
+        assertEquals(transcript, transcript.renameSpeaker(1, "話者1"))
+    }
+
+    @Test
+    fun `1つの発言だけに好きな名前を付ける`() {
+        val named = transcript.nameSpeaker(3, " 母 ")
+        assertEquals(listOf<Int?>(1, 2, 3), named.speakerIds())
+        assertEquals("母", named.speakers.last().name)
+        assertEquals(transcript.assignSpeaker(3, 2), transcript.nameSpeaker(3, "話者2"))
+        assertSame(transcript, transcript.nameSpeaker(3, " "))
+        assertSame(transcript, transcript.nameSpeaker(9, "母"))
+    }
+
+    @Test
+    fun `本文を空にした発言はなくなる`() {
+        val ids = transcript.utterances.map { it.id }
+        assertEquals(ids - 2, transcript.editText(2, " \n").utterances.map { it.id })
+        assertSame(transcript, transcript.editText(9, ""))
+    }
+
+    @Test
+    fun `前の発言につなぐと前の話者の1つの発言になる`() {
+        val (first, second) = transcript.utterances
+        val joined = transcript.joinPrevious(second.id)
+        assertEquals(transcript.utterances.drop(2), joined.utterances.drop(1))
+        val whole = joined.utterances.first()
+        assertEquals(first.text + second.text, whole.text)
+        assertEquals(listOf(first.id, first.speakerId), listOf(whole.id, whole.speakerId))
+        assertEquals(first.start to second.end, whole.start to whole.end)
+        assertEquals(true, whole.textEdited)
+        assertEquals(emptyList(), whole.tokens)
+        val tokens = listOf(Token("こんにちは", 1100))
+        val timed = transcript.copy(utterances = listOf(first, second.copy(tokens = tokens)))
+        assertEquals(first.tokens + tokens, timed.joinPrevious(second.id).utterances.single().tokens)
+        assertSame(transcript, transcript.joinPrevious(first.id))
+        assertSame(transcript, transcript.joinPrevious(9))
+    }
+
+    @Test
     fun `空白だけの名前にはしない`() {
         assertSame(transcript, transcript.renameSpeaker(1, " 　\n"))
     }
@@ -46,19 +87,6 @@ class TranscriptEditTest {
     }
 
     @Test
-    fun `新しい発言者を作って付ける`() {
-        val edited = transcript.addSpeaker(2)
-        assertEquals(Speaker(3, "話者3"), edited.speakers.last())
-        assertEquals(listOf<Int?>(1, 3, 1), edited.speakerIds())
-        assertEquals(true, edited.utterances[1].speakerEdited)
-    }
-
-    @Test
-    fun `ない発言には新しい発言者を作らない`() {
-        assertSame(transcript, transcript.addSpeaker(9))
-    }
-
-    @Test
     fun `統合すると全部の発言が移り元の発言者が消える`() {
         val merged = transcript.mergeSpeakers(from = 1, into = 2)
         assertEquals(listOf(Speaker(2, "話者2")), merged.speakers)
@@ -66,12 +94,6 @@ class TranscriptEditTest {
         assertEquals(transcript.texts(), merged.texts())
         assertEquals(listOf(true, false, true), merged.utterances.map { it.speakerEdited })
         assertEquals(mapOf(0 to 2, 1 to 2), merged.slots)
-    }
-
-    @Test
-    fun `統合を重ねても最後の発言者につながる`() {
-        val merged = transcript.addSpeaker(3).mergeSpeakers(1, 2).mergeSpeakers(2, 3)
-        assertEquals(mapOf(0 to 3, 1 to 3), merged.slots)
     }
 
     @Test
