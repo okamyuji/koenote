@@ -211,11 +211,15 @@ class AppModel(
         platform.player.play(store.audio(id).toString(), fromSample * 1000 / SAMPLE_RATE)
 
     fun delete(id: String) {
-        currentEdit.value = null
-        open(Screen.List)
         scope.launch {
             currentMessage.value = messageOf("削除できませんでした") {
-                if (controller.delete(id)) null else "処理が終わってから削除してください"
+                if (controller.delete(id)) {
+                    currentEdit.value = null
+                    open(Screen.List)
+                    null
+                } else {
+                    "処理が終わってから削除してください"
+                }
             }
             refresh()
         }

@@ -582,6 +582,27 @@ class AppTest {
     }
 
     @Test
+    fun `処理中の削除を断られても直しかけの本文を失わない`() = runComposeUiTest {
+        val id = saved()
+        store.save(store.load(id).copy(finished = false))
+        val audio = ShortArray(SAMPLE_RATE)
+        work.okamyuji.koenote.core.WavWriter(fs, store.audio(id)).use { it.append(audio, audio.size) }
+        val model = model()
+        open(model)
+        waitUntil(timeoutMillis = 5000) { model.controller.state.value.transcribing == id }
+        click("おはよう いい天気だね そうだね")
+        click("全文を編集")
+        click("おはよう")
+        type("こんにちは")
+        click("削除")
+        click("削除する")
+        waitForText("処理が終わってから削除してください")
+        waitFor(hasSetTextAction() and hasText("こんにちは"))
+        click("決定")
+        waitUntilSaved(id, "こんにちは", "いい天気だね", "そうだね")
+    }
+
+    @Test
     fun `発言者が決まる前と見つからないときを区別する`() = runComposeUiTest {
         val id = saved()
         store.save(store.load(id).copy(utterances = listOf(Utterance(1, 0, 1, null, "だれの声"))))

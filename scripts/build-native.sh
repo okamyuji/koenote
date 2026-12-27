@@ -47,7 +47,12 @@ copy_headers() {
 # fetch_zip <sha256> <展開先> <ファイル名>
 fetch_zip() {
   fetch "$1" "$DEPS/$3" "$ORT_URL/$3"
-  [ -d "$2" ] || unzip -q "$DEPS/$3" -d "$2"
+  # 途中で止まった展開を完成品と取り違えないよう、別名で展開してから置く
+  if [ ! -d "$2" ]; then
+    rm -rf "$2.part"
+    unzip -q "$DEPS/$3" -d "$2.part"
+    mv "$2.part" "$2"
+  fi
 }
 
 build_host() {
@@ -60,11 +65,11 @@ build_host() {
 }
 
 build_ios() {
-  fetch_zip 2fd99488c8033955795fd5b8785cd7308486fdbff7ec304685e8fe2b83137172 "$DEPS/ort-ios" "onnxruntime-ios-static-xcframework-$ORT.xcframework.zip"
+  fetch_zip 2fd99488c8033955795fd5b8785cd7308486fdbff7ec304685e8fe2b83137172 "$DEPS/ort-ios-$ORT" "onnxruntime-ios-static-xcframework-$ORT.xcframework.zip"
   local spec platform slice name
   for spec in OS64:ios-arm64:ios-arm64 SIMULATORARM64:ios-arm64_x86_64-simulator:ios-sim; do
     IFS=: read -r platform slice name <<< "$spec"
-    export SHERPA_ONNXRUNTIME_LIB_DIR=$DEPS/ort-ios/onnxruntime.xcframework/$slice
+    export SHERPA_ONNXRUNTIME_LIB_DIR=$DEPS/ort-ios-$ORT/onnxruntime.xcframework/$slice
     export SHERPA_ONNXRUNTIME_INCLUDE_DIR=$SHERPA_ONNXRUNTIME_LIB_DIR/onnxruntime.framework/Headers
     cmake -S "$SRC" -B "$DEPS/build/$name" -DCMAKE_TOOLCHAIN_FILE="$SRC/toolchains/ios.toolchain.cmake" \
       -DPLATFORM="$platform" -DENABLE_BITCODE=0 -DENABLE_ARC=1 -DENABLE_VISIBILITY=0 \
@@ -79,9 +84,9 @@ build_ios() {
 }
 
 build_android() {
-  fetch_zip e251f0ef368717ddf1f12da0bd8b9e175edb07ec96eea7a6cbc21c3d29547989 "$DEPS/ort-android" "onnxruntime-android-$ORT.zip"
+  fetch_zip e251f0ef368717ddf1f12da0bd8b9e175edb07ec96eea7a6cbc21c3d29547989 "$DEPS/ort-android-$ORT" "onnxruntime-android-$ORT.zip"
   local ndk=${ANDROID_NDK:-$HOME/Library/Android/sdk/ndk/28.2.13676358} ort
-  ort=$(dirname "$(find "$DEPS/ort-android" -type d -name jni | head -1)")
+  ort=$(dirname "$(find "$DEPS/ort-android-$ORT" -type d -name jni | head -1)")
   export SHERPA_ONNXRUNTIME_LIB_DIR=$ort/jni/arm64-v8a
   export SHERPA_ONNXRUNTIME_INCLUDE_DIR=$ort/headers
   cmake -S "$SRC" -B "$DEPS/build/android" -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
